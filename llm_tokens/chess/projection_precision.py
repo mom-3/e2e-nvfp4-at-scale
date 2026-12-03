@@ -7,14 +7,21 @@ import torch.nn.functional as F
 MODES = ("bf16", "e4m3", "nvfp4", "e4m6")
 
 
+def restore_sign(magnitude, source):
+    """Restore the sign of a finite input, including signed zeros, on XLA."""
+    signed = torch.where(source < 0, -magnitude, magnitude)
+    return torch.where(source == 0, source, signed)
+
+
 def e4mx(value, mantissa):
     """Round to a finite E4Mx code point, including gradual underflow."""
     max_value = (2 - 2 ** (1 - mantissa)) * 256
     magnitude = value.abs().clamp(max=max_value)
     min_step = 2 ** (-6 - mantissa)
     exponent = magnitude.clamp_min(2 ** -6).log2().floor()
-    step = torch.exp2(exponent - mantissa).clamp_min(min_step)
-    return ((magnitude / step).round() * step).clamp_max(max_value).copysign(value)
+    # Scalar-base pow lowers on XLA. The exponent is integral for finite values.
+    step = torch.pow(2.0, exponent - mantissa).clamp_min(min_step)
+    return restore_sign(((magnitude / step).round() * step).clamp_max(max_value), value)
 
 
 def safe_scale(amax, maximum):
@@ -51,7 +58,7 @@ def quantize(value, mode, *, weight):
     ):
         take_upper = magnitude >= boundary if include_tie else magnitude > boundary
         rounded = torch.where(take_upper, upper, rounded)
-    decoded = (rounded.copysign(norm) * block_scale) * outer
+    decoded = (restore_sign(rounded, norm) * block_scale) * outer
     return decoded.flatten(-2).to(torch.bfloat16)
 
 
