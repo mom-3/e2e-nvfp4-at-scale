@@ -172,6 +172,8 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
     for data_source, solution_str, ground_truth, extra_info in zip(
         data_sources, solution_strs, ground_truths, extra_infos, strict=True
     ):
+        fen = (extra_info.get("FEN") or extra_info.get("fen")) if isinstance(extra_info, dict) else None
+        side_to_move = "black" if fen and fen.split()[1:2] == ["b"] else "white"
         import json
 
         if REWARD_MODEL_TYPE == 'EVAL_ONLY_NONTHINK_BASED':
@@ -209,7 +211,7 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
                 _pred_idx = 2 * _i
                 if _pred_idx < len(_extracted):
                     try:
-                        _pred_uci = lan_to_uci(_extracted[_pred_idx])
+                        _pred_uci = lan_to_uci(_extracted[_pred_idx], side_to_move)
                     except ValueError:
                         _pred_uci = ''
                     if _pred_uci == _gt_uci:
@@ -221,14 +223,14 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
                 score = 0.0
             extracted_move = _extracted[0] if _extracted else None
             try:
-                extracted_move_uci = lan_to_uci(extracted_move) if extracted_move else ''
+                extracted_move_uci = lan_to_uci(extracted_move, side_to_move) if extracted_move else ''
             except ValueError:
                 extracted_move_uci = ''
 
             _first_pred_uci = ''
             if _extracted:
                 try:
-                    _first_pred_uci = lan_to_uci(_extracted[0])
+                    _first_pred_uci = lan_to_uci(_extracted[0], side_to_move)
                 except ValueError:
                     pass
             _first_gt_uci = str(_gt[0]).strip() if _gt else ''
@@ -281,7 +283,7 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
             
             # Compare moves (exact match)
             try:
-                extracted_move_uci = lan_to_uci(extracted_move)
+                extracted_move_uci = lan_to_uci(extracted_move, side_to_move)
             except ValueError:
                 extracted_move_uci = ''
             if extracted_move_uci == processed_ground_truth:

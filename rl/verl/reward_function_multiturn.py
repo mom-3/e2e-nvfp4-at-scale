@@ -226,6 +226,9 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
             # Space-separated string
             target_moves = str(ground_truth).strip().split()
 
+        fen = (extra_info.get("FEN") or extra_info.get("fen")) if isinstance(extra_info, dict) else None
+        side_to_move = "black" if fen and fen.split()[1:2] == ["b"] else "white"
+
         # Extract all my_moves from the multiturn trajectory
         extracted_moves = _extract_all_my_moves(solution_str)
 
@@ -248,7 +251,7 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
                     no_move_extracted_count += 1
                 else:
                     try:
-                        uci = lan_to_uci(move)
+                        uci = lan_to_uci(move, side_to_move)
                     except ValueError:
                         uci = move  # keep as-is if conversion fails
                     extracted_ucis.append(uci)
@@ -261,8 +264,7 @@ def compute_score_batch(data_sources, solution_strs, ground_truths, extra_infos)
         first_gt_uci = target_moves[0] if target_moves else ''
         first_move_score = 1.0 if (first_pred_uci and first_pred_uci == first_gt_uci) else 0.0
 
-        _fen = extra_info.get('FEN') or extra_info.get('fen', '') if isinstance(extra_info, dict) else ''
-        first_move_legality_score = _check_move_legality(_fen, first_pred_uci)
+        first_move_legality_score = _check_move_legality(fen, first_pred_uci)
 
         results.append({
             "score": float(score),

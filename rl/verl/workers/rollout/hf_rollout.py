@@ -173,3 +173,77 @@ class HFRollout(BaseRollout):
 
         self.module.train()
         return DataProto(batch=batch)
+
+
+
+class XLATurnRollout(HFRollout):
+    """Token sampler for the existing chess multi-turn controller on a sharded HF model."""
+
+    def __init__(self, module, config, mesh):
+        super().__init__(module, config)
+        self.mesh = mesh
+        self.device = next(module.parameters()).device
+        self.generator = torch.Generator(device="cpu").manual_seed(int(config.get("seed", 42)))
+
+    @torch.no_grad()
+    def generate_sequences(self, prompts, *, stop_token_ids, max_tokens, n):
+        from llm_tokens.chess.xla_ops import causal_mask
+        from torch_xla.distributed.spmd import mark_sharding
+
+        if n != 1:
+            raise ValueError("The chess controller must expand sampling groups")
+        count = len(prompts)
+        width = int(self.config.max_model_len)
+        batch_size = max(count, int(self.config.get("xla_decode_batch", count)))
+        batch_size = ((batch_size + self.mesh.size() - 1) // self.mesh.size()) * self.mesh.size()
+        pad_id, eos_id = (prompts.meta_info[key] for key in ("pad_token_id", "eos_token_id"))
+        stop_ids = set(stop_token_ids) | {eos_id}
+        current = [list(row) for row in prompts.non_tensor_batch["raw_prompt_ids"]]
+        contexts = torch.full((batch_size, width), pad_id, dtype=torch.long)
+        lengths = torch.zeros(batch_size, dtype=torch.long)
+        response_lengths = torch.zeros(count, dtype=torch.long)
+        for idx, tokens in enumerate(current):
+            if not 0 < len(tokens) < width:
+                raise ValueError("Rollout context is outside the static XLA bucket")
+            lengths[idx] = len(tokens)
+            contexts[idx, :len(tokens)] = torch.tensor(tokens)
+        position = torch.arange(width)
+        response = torch.full((count, max_tokens), pad_id, dtype=torch.long)
+        log_prob = torch.zeros((count, max_tokens), dtype=torch.float32)
+        live = torch.arange(batch_size) < count
+        sampling = self.config.val_kwargs if prompts.meta_info.get("validate", False) else self.config
+        do_sample = prompts.meta_info.get("do_sample", True)
+        temperature = float(sampling.temperature) if do_sample else 1.0
+        if do_sample and (temperature <= 0 or sampling.get("top_p", 1.0) != 1.0 or sampling.get("top_k", -1) > 0):
+            raise ValueError("XLA chess rollout requires positive temperature and untruncated sampling")
+        self.module.eval()
+
+        for step in range(max_tokens):
+            if not live.any():
+                break
+            ids = contexts.to(self.device)
+            mask = (position < lengths[:, None].clamp_min(1)).to(self.device)
+            positions = (lengths - 1).clamp_min(0).to(self.device)
+            mark_sharding(ids, self.mesh, ("data", None))
+            mark_sharding(mask, self.mesh, ("data", None))
+            mark_sharding(positions, self.mesh, ("data",))
+            logits = self.module(input_ids=ids, attention_mask=causal_mask(mask), use_cache=False).logits
+            logits = logits.gather(1, positions[:, None, None].expand(-1, 1, logits.size(-1))).squeeze(1)
+            distribution = (logits.float().cpu() / temperature).log_softmax(-1)
+            if do_sample:
+                token = torch.multinomial(distribution.exp(), 1, generator=self.generator).squeeze(1)
+            else:
+                token = distribution.argmax(-1)
+            response[live[:count], step] = token[:count][live[:count]]
+            chosen = distribution.gather(1, token[:, None]).squeeze(1)
+            log_prob[live[:count], step] = chosen[:count][live[:count]]
+            rows = live.nonzero(as_tuple=True)[0]
+            contexts[rows, lengths[rows]] = token[rows]
+            response_lengths += live[:count]
+            lengths += live
+            live &= (lengths < width) & ~torch.isin(token, torch.tensor(sorted(stop_ids)))
+
+        return DataProto(batch=TensorDict(
+            {"responses": response, "rollout_log_probs": log_prob, "response_lengths": response_lengths},
+            batch_size=count,
+        ))

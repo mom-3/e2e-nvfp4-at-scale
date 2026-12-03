@@ -33,6 +33,11 @@ def main(config):
 
 # Define a function to run the PPO-like training process
 def run_ppo(config) -> None:
+    if config.trainer.device == "xla":
+        TaskRunner().run(config)
+        return
+
+    remote_runner = ray.remote(num_cpus=1)(TaskRunner)
     # Check if Ray is not initialized
     if not ray.is_initialized():
         # Initialize Ray with a local cluster configuration
@@ -58,9 +63,9 @@ def run_ppo(config) -> None:
         and len(OmegaConf.select(config.trainer, "profile_steps")) > 0
     ):
         nsight_options = OmegaConf.to_container(config.trainer.controller_nsight_options)
-        runner = TaskRunner.options(runtime_env={"nsight": nsight_options}).remote()
+        runner = remote_runner.options(runtime_env={"nsight": nsight_options}).remote()
     else:
-        runner = TaskRunner.remote()
+        runner = remote_runner.remote()
     ray.get(runner.run.remote(config))
 
     # [Optional] get the path of the timeline trace file from the configuration, default to None
@@ -70,7 +75,6 @@ def run_ppo(config) -> None:
         ray.timeline(filename=timeline_json_file)
 
 
-@ray.remote(num_cpus=1)  # please make sure main_task is not scheduled on head
 class TaskRunner:
     def run(self, config):
         # Print the initial configuration. `resolve=True` will evaluate symbolic values.
@@ -109,7 +113,11 @@ class TaskRunner:
                     raise NotImplementedError("PPO LoRA is not supported before vllm 0.7.3")
 
         # Define worker classes based on the actor strategy.
-        if config.actor_rollout_ref.actor.strategy in ["fsdp", "fsdp2"]:
+        if config.trainer.device == "xla":
+            from verl.workers.xla_workers import XLAWorkerGroup
+
+            actor_rollout_cls, ray_worker_group_cls = XLAWorkerGroup, None
+        elif config.actor_rollout_ref.actor.strategy in ["fsdp", "fsdp2"]:
             assert config.critic.strategy in ["fsdp", "fsdp2"]
             from verl.single_controller.ray import RayWorkerGroup
             from verl.workers.fsdp_workers import ActorRolloutRefWorker, AsyncActorRolloutRefWorker, CriticWorker
@@ -139,10 +147,10 @@ class TaskRunner:
         from verl.trainer.ppo.ray_trainer import ResourcePoolManager, Role
 
         # Map roles to their corresponding remote worker classes.
-        role_worker_mapping = {
-            Role.ActorRollout: ray.remote(actor_rollout_cls),
-            Role.Critic: ray.remote(CriticWorker),
-        }
+        if config.trainer.device == "xla":
+            role_worker_mapping = {Role.ActorRollout: actor_rollout_cls}
+        else:
+            role_worker_mapping = {Role.ActorRollout: ray.remote(actor_rollout_cls), Role.Critic: ray.remote(CriticWorker)}
 
         # Define the resource pool specification.
         # Map roles to the resource pool.
@@ -162,6 +170,8 @@ class TaskRunner:
         # finally, we combine all the rewards together
         # The reward type depends on the tag of the data
         if config.reward_model.enable:
+            if config.trainer.device == "xla":
+                raise ValueError("XLA chess GRPO requires the rule-based reward")
             if config.reward_model.strategy in ["fsdp", "fsdp2"]:
                 from verl.workers.fsdp_workers import RewardModelWorker
             elif config.reward_model.strategy == "megatron":
@@ -173,7 +183,9 @@ class TaskRunner:
 
         # Add a reference policy worker if KL loss or KL reward is used.
         if config.algorithm.use_kl_in_reward or config.actor_rollout_ref.actor.use_kl_loss:
-            role_worker_mapping[Role.RefPolicy] = ray.remote(ActorRolloutRefWorker)
+            role_worker_mapping[Role.RefPolicy] = (
+                actor_rollout_cls if config.trainer.device == "xla" else ray.remote(ActorRolloutRefWorker)
+            )
             mapping[Role.RefPolicy] = global_pool_id
 
         # Load the reward manager for training and validation.
@@ -188,7 +200,7 @@ class TaskRunner:
         from verl.utils.dataset.rl_dataset import collate_fn
 
         # Create training and validation datasets.
-        train_dataset = create_rl_dataset(config.data.train_files, config.data, tokenizer, processor)
+        train_dataset = create_rl_dataset(config.data.train_files, config.data, tokenizer, processor, training=True)
         val_dataset = create_rl_dataset(config.data.val_files, config.data, tokenizer, processor)
         train_sampler = create_rl_sampler(config.data, train_dataset)
 
@@ -214,7 +226,7 @@ class TaskRunner:
         trainer.fit()
 
 
-def create_rl_dataset(data_paths, data_config, tokenizer, processor):
+def create_rl_dataset(data_paths, data_config, tokenizer, processor, *, training=False):
     """Create a dataset.
 
     Arguments:
@@ -247,6 +259,13 @@ def create_rl_dataset(data_paths, data_config, tokenizer, processor):
         # Use the default RLHFDataset class if no custom class is specified
         dataset_cls = RLHFDataset
     print(f"Using dataset class: {dataset_cls.__name__}")
+
+    if not training and data_config.get("benchmark_exclude_files"):
+        from omegaconf import open_dict
+
+        data_config = OmegaConf.create(OmegaConf.to_container(data_config, resolve=True))
+        with open_dict(data_config):
+            data_config.pop("benchmark_exclude_files")
 
     # Instantiate the dataset using the determined dataset class
     dataset = dataset_cls(

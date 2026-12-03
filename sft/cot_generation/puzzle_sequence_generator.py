@@ -2553,6 +2553,7 @@ def main():
     parser.add_argument(
         "--cot_output_path", default=None, help="Optional readable CoT text file"
     )
+    parser.add_argument("--benchmark-files", nargs="+", help="Exclude matching benchmark IDs, games and positions")
     parser.add_argument("--num_samples", type=int, default=None)
     parser.add_argument("--num_skip_samples", type=int, default=None)
     parser.add_argument("--data_name", default="puzzle")
@@ -2770,6 +2771,14 @@ def main():
     moves_col = ("Moves" if "Moves" in df.columns else "moves") if has_ground_truth else ""
     if has_ground_truth:
         print(f"Found ground-truth moves in '{moves_col}' column")
+
+    if args.benchmark_files:
+        from llm_tokens.chess.puzzle_exclusions import benchmark_keys, puzzle_keys
+
+        excluded = benchmark_keys(args.benchmark_files)
+        keep = [not bool(puzzle_keys(row, raw=True) & excluded) for row in df.to_dict("records")]
+        print(f"Excluded {len(keep) - sum(keep)} SFT puzzles matching the benchmark")
+        df = df.loc[keep]
 
     if args.num_samples is not None:
         start = args.num_skip_samples or 0

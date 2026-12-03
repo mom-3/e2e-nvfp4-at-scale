@@ -159,6 +159,17 @@ class RLHFDataset(Dataset):
             dataframes.append(dataframe)
         self.dataframe: datasets.Dataset = datasets.concatenate_datasets(dataframes)
 
+        if self.config.get("benchmark_exclude_files"):
+            from llm_tokens.chess.puzzle_exclusions import benchmark_keys, puzzle_keys
+
+            excluded = benchmark_keys(self.config.benchmark_exclude_files)
+            before = len(self.dataframe)
+            self.dataframe = self.dataframe.filter(
+                lambda row: not bool(puzzle_keys(row, raw=False) & excluded),
+                desc="Exclude held-out chess positions and games",
+            )
+            print(f"Excluded {before - len(self.dataframe)} RL puzzles matching the benchmark")
+
         total = len(self.dataframe)
         print(f"dataset len: {len(self.dataframe)}")
 
@@ -247,7 +258,7 @@ class RLHFDataset(Dataset):
                             text = prompt
                         else:
                             text = "\n".join(m.get("content", "") for m in prompt)
-                        return len(tokenizer.encode(text, add_special_tokens=False))
+                        return len(tokenizer(text, add_special_tokens=False).input_ids)
                     except Exception:
                         print("Error processing one of the samples, skipping...")
                         traceback.print_exc()

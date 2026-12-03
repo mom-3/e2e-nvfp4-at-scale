@@ -83,6 +83,8 @@ class GPUMemoryLogger(DecoratorLoggerBase):
         return f
 
     def log(self, func, *args, **kwargs):
+        if not hasattr(get_torch_device(), "memory_allocated"):
+            return func(*args, **kwargs)
         name = func.__name__
         mem_allocated, mem_reserved, mem_used, mem_total = _get_current_mem_info()
         message = (

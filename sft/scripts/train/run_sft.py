@@ -155,6 +155,7 @@ def parse_args():
         default=None,
         help="Override logging.entity (wandb entity/team name)"
     )
+    parser.add_argument("--override", nargs="*", default=[], help="OmegaConf dot-list overrides")
     return parser.parse_args()
 
 
@@ -163,6 +164,9 @@ def main():
     
     # Load config
     cfg = load_config(args.config)
+    if args.override:
+        from omegaconf import OmegaConf
+        cfg = OmegaConf.merge(cfg, OmegaConf.from_dotlist(args.override))
     
     # Optional naming mode + pretrain spec metadata for deterministic run naming
     if args.naming_scheme:
@@ -234,6 +238,10 @@ def main():
 
     if args.wandb_entity:
         cfg.logging.entity = args.wandb_entity
+
+    if cfg.training.get("forward_precision"):
+        from accelerate.utils import set_seed
+        set_seed(int(cfg.training.get("seed", 42)))
 
     # Create trainer
     print("=" * 70)

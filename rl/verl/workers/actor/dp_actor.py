@@ -17,6 +17,7 @@
 Single Process Actor
 """
 
+from contextlib import nullcontext
 import itertools
 import logging
 import os
@@ -51,17 +52,21 @@ logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
 
 class DataParallelPPOActor(BasePPOActor):
-    def __init__(self, config, actor_module: nn.Module, actor_optimizer: torch.optim.Optimizer = None):
+    def __init__(self, config, actor_module: nn.Module, actor_optimizer: torch.optim.Optimizer = None, xla_mesh=None):
         """When optimizer is None, it is Reference Policy"""
         super().__init__(config)
         self.actor_module = actor_module
         self.actor_optimizer = actor_optimizer
+        self.xla_mesh = xla_mesh
+        self.optimizer_updates = 0
+        self.rank = torch.distributed.get_rank() if torch.distributed.is_initialized() else 0
+        self.xla_device = next(actor_module.parameters()).device if xla_mesh is not None else None
 
         self.use_remove_padding = self.config.get("use_remove_padding", False)
-        if torch.distributed.get_rank() == 0:
+        if self.rank == 0:
             print(f"Actor use_remove_padding={self.use_remove_padding}")
         self.use_fused_kernels = self.config.get("use_fused_kernels", False)
-        if torch.distributed.get_rank() == 0:
+        if self.rank == 0:
             print(f"Actor use_fused_kernels={self.use_fused_kernels}")
 
         self.ulysses_sequence_parallel_size = self.config.ulysses_sequence_parallel_size
@@ -82,7 +87,7 @@ class DataParallelPPOActor(BasePPOActor):
             if self.config.get("use_torch_compile", True)  #  use torch compile by default
             else entropy_from_logits
         )
-        self.device_name = get_device_name()
+        self.device_name = "xla" if self.xla_device is not None else get_device_name()
 
         self.compute_self_certainty_from_logits = (
             torch.compile(self_certainty_from_logits, dynamic=True)
@@ -110,11 +115,21 @@ class DataParallelPPOActor(BasePPOActor):
                         [inputs[key] for inputs in micro_batch["multi_modal_inputs"]], dim=0
                     )
 
-        with torch.autocast(device_type=self.device_name, dtype=torch.bfloat16):
+        amp = nullcontext() if self.xla_mesh is not None else torch.autocast(
+            device_type=self.device_name, dtype=torch.bfloat16
+        )
+        with amp:
             input_ids = micro_batch["input_ids"]
             batch_size, seqlen = input_ids.shape
             attention_mask = micro_batch["attention_mask"]
             position_ids = micro_batch["position_ids"]
+            if self.xla_mesh is not None:
+                from llm_tokens.chess.xla_ops import causal_mask
+                from torch_xla.distributed.spmd import mark_sharding
+
+                for tensor in (input_ids, position_ids, attention_mask):
+                    mark_sharding(tensor, self.xla_mesh, ("data", None))
+                attention_mask = causal_mask(attention_mask)
             entropy = None
             self_certainty = None
             if position_ids.dim() == 3:  # qwen2vl mrope
@@ -328,10 +343,11 @@ class DataParallelPPOActor(BasePPOActor):
 
         # if grad_norm is not finite, skip the update
         if not torch.isfinite(grad_norm):
-            print(f"WARN: rank {torch.distributed.get_rank()} grad_norm is not finite: {grad_norm}")
+            print(f"WARN: rank {self.rank} grad_norm is not finite: {grad_norm}")
             self.actor_optimizer.zero_grad()
         else:
             self.actor_optimizer.step()
+            self.optimizer_updates += 1
         return grad_norm
 
     @GPUMemoryLogger(role="dp actor", logger=logger)
@@ -402,6 +418,8 @@ class DataParallelPPOActor(BasePPOActor):
         for micro_batch in micro_batches:
             if isinstance(micro_batch, DataProto):
                 micro_batch = {**micro_batch.batch, **micro_batch.non_tensor_batch}
+            if self.xla_device is not None:
+                micro_batch = {key: value.to(self.xla_device) for key, value in micro_batch.items()}
             with torch.no_grad():
                 entropy, log_probs, self_certainty = self._forward_micro_batch(
                     micro_batch, temperature=temperature, calculate_entropy=calculate_entropy, calculate_self_certainty=calculate_self_certainty
@@ -463,6 +481,8 @@ class DataParallelPPOActor(BasePPOActor):
             dataloader = batch.split(self.config.ppo_mini_batch_size)
 
         metrics = {}
+        log_ratios = []
+        track_rollout = self.config.get("chess_diagnostics", False)
         for epoch in range(self.config.ppo_epochs):
             for batch_idx, data in enumerate(dataloader):
                 # split batch into micro_batches
@@ -522,7 +542,7 @@ class DataParallelPPOActor(BasePPOActor):
                             else:
                                 data[k] = v
                     else:
-                        data = data.to(get_device_id())  # actor device is cpu when using offload
+                        data = data.to(self.xla_device if self.xla_device is not None else get_device_id())
                     response_mask = data["response_mask"]
                     old_log_prob = data["old_log_probs"]
                     advantages = data["advantages"]
@@ -545,6 +565,10 @@ class DataParallelPPOActor(BasePPOActor):
                     entropy, log_prob, _ = self._forward_micro_batch(
                         micro_batch=data, temperature=temperature, calculate_entropy=calculate_entropy
                     )
+
+                    if track_rollout and epoch == 0 and batch_idx == 0:
+                        delta = (log_prob.detach().float() - old_log_prob.float()).cpu()
+                        log_ratios.append(delta[response_mask.cpu().bool()])
 
                     loss_mode = self.config.policy_loss.get("loss_mode", "vanilla")
 
@@ -607,4 +631,8 @@ class DataParallelPPOActor(BasePPOActor):
                 mini_batch_metrics = {"actor/grad_norm": grad_norm.detach().item()}
                 append_to_dict(metrics, mini_batch_metrics)
         self.actor_optimizer.zero_grad()
+        if log_ratios:
+            from verl.trainer.ppo.chess_diagnostics import importance_metrics
+
+            metrics.update({key: [value] for key, value in importance_metrics(torch.cat(log_ratios)).items()})
         return metrics

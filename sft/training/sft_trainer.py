@@ -24,6 +24,8 @@ from accelerate.utils import InitProcessGroupKwargs
 from .sft_data_utils import create_sft_dataloader, create_multi_turn_sft_dataloader
 from .sft_loss import SFTLoss
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
+from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
+from llm_tokens.chess.xla_ops import causal_mask, expose_checkpoint_datasets
 from .optim_sched import build_optimizer, build_scheduler
 from evaluation.example_evaluator import (
     HumanGamesEvaluator, PuzzlesEvaluator, RandomGamesEvaluator,
@@ -54,6 +56,7 @@ class SFTTrainer:
         """
         self.cfg = cfg
         self.run_cfg_path = run_config_path
+        self.forward_precision = cfg.training.get("forward_precision")
         
         # Setup accelerator with extended timeout for long evaluations
         backend = cfg.logging.get("backend", "wandb")
@@ -65,11 +68,13 @@ class SFTTrainer:
         
         self.acc = Accelerator(
             log_with=("wandb" if backend == "wandb" else backend),
-            mixed_precision=mixed_precision if mixed_precision != "no" else None,
+            mixed_precision="no" if self.forward_precision else (mixed_precision if mixed_precision != "no" else None),
             gradient_accumulation_steps=gradient_accumulation_steps,
             kwargs_handlers=[process_group_kwargs]
         )
         
+        if self.forward_precision and self.acc.device.type == "xla":
+            configure_xla()
         self._init_all()
     
     def _init_all(self):
@@ -263,6 +268,7 @@ class SFTTrainer:
                 pretrained_model,
                 config=hf_config,
                 trust_remote_code=True,
+                **({"torch_dtype": torch.float32} if self.forward_precision else {}),
             )
 
             # apply new tokenizer special token ids
@@ -295,6 +301,9 @@ class SFTTrainer:
                 "model.pretrained_model (or model.pretrain_spec) to a valid checkpoint."
             )
 
+
+        if self.forward_precision:
+            prepare_training_model(self.model, self.forward_precision, self.tcfg.optimizer.name)
 
         # Optional: Compile model
         if self.tcfg.get("compile_model", False):
@@ -357,6 +366,8 @@ class SFTTrainer:
             self.eval_loader
         )
         
+        if self.acc.device.type == "xla":
+            expose_checkpoint_datasets(self.train_loader, self.eval_loader)
         self.acc.print(f"[SFT] Using device: {self.acc.device}")
         
         # ----- Directories & tracking -----
@@ -682,7 +693,8 @@ class SFTTrainer:
                     attention_mask = batch['attention_mask']
                     
                     # Get model output
-                    output = self.model(input_ids=input_ids, attention_mask=attention_mask)
+                    model_mask = causal_mask(attention_mask) if self.acc.device.type == "xla" else attention_mask
+                    output = self.model(input_ids=input_ids, attention_mask=model_mask, use_cache=False)
                     logits = output.logits if hasattr(output, 'logits') else output
                     
                     # Compute loss with masking
@@ -755,7 +767,8 @@ class SFTTrainer:
                 labels = batch["labels"]
                 attention_mask = batch["attention_mask"]
 
-                output = self.model(input_ids=input_ids, attention_mask=attention_mask)
+                model_mask = causal_mask(attention_mask) if self.acc.device.type == "xla" else attention_mask
+                output = self.model(input_ids=input_ids, attention_mask=model_mask, use_cache=False)
                 logits = output.logits if hasattr(output, "logits") else output
 
                 _, batch_metrics = self.loss_fn(
@@ -1058,6 +1071,12 @@ class SFTTrainer:
           final/                          — final HF model files for parity with pretrain layout
           final/optimizer_states/         — final optimizer/scheduler/etc state
         """
+        if self.acc.device.type == "xla":
+            # Accelerate's XLA save_state rendezvous requires every rank.
+            self.acc.save_state(str(self.save_dir / "latest_ckpt"))
+            if is_final:
+                self.acc.save_state(str(self.save_dir / f"step_{step}" / "optimizer_states"))
+                self.acc.save_state(str(self.save_dir / "final" / "optimizer_states"))
         if self.acc.is_main_process:
             out = self.save_dir / f"step_{step}"
             out.mkdir(parents=True, exist_ok=True)
@@ -1070,14 +1089,16 @@ class SFTTrainer:
             # Rolling resumable checkpoint (overwritten each time)
             latest_ckpt_dir = self.save_dir / "latest_ckpt"
             latest_ckpt_dir.mkdir(parents=True, exist_ok=True)
-            self.acc.save_state(str(latest_ckpt_dir))
+            if self.acc.device.type != "xla":
+                self.acc.save_state(str(latest_ckpt_dir))
             self._save_training_state(latest_ckpt_dir)
 
             # Final: also archive optimizer states alongside the HF model
             if is_final:
                 opt_dir = out / "optimizer_states"
                 opt_dir.mkdir(parents=True, exist_ok=True)
-                self.acc.save_state(str(opt_dir))
+                if self.acc.device.type != "xla":
+                    self.acc.save_state(str(opt_dir))
                 self._save_training_state(opt_dir)
 
                 # Pretrain-style final export:
@@ -1088,7 +1109,8 @@ class SFTTrainer:
                 final_opt_dir.mkdir(parents=True, exist_ok=True)
 
                 self._save_hf_model(final_dir)
-                self.acc.save_state(str(final_opt_dir))
+                if self.acc.device.type != "xla":
+                    self.acc.save_state(str(final_opt_dir))
                 self._save_training_state(final_opt_dir)
                 self._save_training_state(final_dir)
 
@@ -1107,7 +1129,11 @@ class SFTTrainer:
         base_model = self.acc.unwrap_model(self.model)
 
         if hasattr(base_model, 'save_pretrained'):
-            base_model.save_pretrained(str(path), safe_serialization=True)
+            kwargs = {}
+            if self.acc.device.type == "xla":
+                kwargs["state_dict"] = {name: tensor.detach().cpu()
+                                        for name, tensor in base_model.state_dict().items()}
+            base_model.save_pretrained(str(path), safe_serialization=True, **kwargs)
         else:
             from safetensors.torch import save_file
             save_file(base_model.state_dict(), path / "model.safetensors")

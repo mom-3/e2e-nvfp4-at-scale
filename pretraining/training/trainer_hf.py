@@ -11,6 +11,8 @@ from accelerate import Accelerator
 from .data_utils import create_dataloader
 from transformers import AutoModelForCausalLM, AutoConfig
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
+from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
+from llm_tokens.chess.xla_ops import expose_checkpoint_datasets
 from .optim_sched import build_optimizer, build_scheduler
 import torch
 from evaluation.example_evaluator import HumanGamesEvaluator, PuzzlesEvaluator, RandomGamesEvaluator
@@ -19,6 +21,7 @@ class HFTrainer:
     def __init__(self, cfg, run_config_path=None):
         self.cfg = cfg
         self.run_cfg_path = run_config_path
+        self.forward_precision = cfg.training.get("forward_precision")
         self._hf_upload_thread = None   # track background upload thread
         self._hf_repo_cleared = False   # clear repo once per training run
         backend = self._logging_cfg().get("backend", "wandb")
@@ -27,9 +30,11 @@ class HFTrainer:
         gradient_accumulation_steps = cfg.training.get("gradient_accumulation_steps", 1)
         self.acc = Accelerator(
             log_with=("wandb" if backend == "wandb" else backend),
-            mixed_precision=mixed_precision if mixed_precision != "no" else None,
+            mixed_precision="no" if self.forward_precision else (mixed_precision if mixed_precision != "no" else None),
             gradient_accumulation_steps=gradient_accumulation_steps
         )
+        if self.forward_precision and self.acc.device.type == "xla":
+            configure_xla()
         self._init_all()
 
     def _logging_cfg(self):
@@ -140,7 +145,7 @@ class HFTrainer:
             self.model = AutoModelForCausalLM.from_pretrained(
                 pretrained_model,
                 trust_remote_code=True,
-                torch_dtype=torch.bfloat16 if self.tcfg.get("mixed_precision") == "bf16" else torch.float32,
+                torch_dtype=torch.bfloat16 if not self.forward_precision and self.tcfg.get("mixed_precision") == "bf16" else torch.float32,
             )
             
             # Resize token embeddings if vocab size differs
@@ -198,7 +203,7 @@ class HFTrainer:
                 rope_theta=1000000,
                 sliding_window=None,
                 tie_word_embeddings=True,
-                torch_dtype="bfloat16",
+                torch_dtype="float32" if self.forward_precision else "bfloat16",
                 use_cache=True,
                 use_sliding_window=False,
                 # Per-model values from config
@@ -221,6 +226,9 @@ class HFTrainer:
         if "pretrained_weights" in self.tcfg and self.tcfg.pretrained_weights:
             self._load_pretrained_weights(self.tcfg.pretrained_weights)
         
+        if self.forward_precision:
+            prepare_training_model(self.model, self.forward_precision, self.tcfg.optimizer.name)
+
         # Optional: Compile model for additional speedup (PyTorch 2.0+)
         if self.tcfg.get("compile_model", False):
             compile_mode = self.tcfg.get("compile_mode", "reduce-overhead")
@@ -297,6 +305,8 @@ class HFTrainer:
             self.eval_loader,
         ) = self.acc.prepare(self.model, self.optimizer, self.train_loader, self.scheduler, self.eval_loader)
 
+        if self.acc.device.type == "xla":
+            expose_checkpoint_datasets(self.train_loader, self.eval_loader)
         self.acc.print(f"[accelerate] Using device: {self.acc.device}")
         self.acc.print(f"[train] pre-prepare loader len={steps_per_epoch}, "
                        f"post-prepare loader len={len(self.train_loader)}, "
@@ -713,6 +723,8 @@ class HFTrainer:
                 seed=self._data_seed + epoch + 1,
             )
             self.train_loader = self.acc.prepare(self.train_loader)
+            if self.acc.device.type == "xla":
+                expose_checkpoint_datasets(self.train_loader)
 
         # Final clean HF model + last resume checkpoint
         self.acc.wait_for_everyone()
@@ -1403,7 +1415,7 @@ class HFTrainer:
     
     def _save_hf_model(self, path):
         """Save model + tokenizer in HuggingFace format (from_pretrained compatible)."""
-        from .hf_tokenizer_utils import save_hf_tokenizer
+        from sft.training.hf_tokenizer_utils import save_hf_tokenizer
         path = pathlib.Path(path)
         path.mkdir(parents=True, exist_ok=True)
 
@@ -1420,7 +1432,7 @@ class HFTrainer:
         from safetensors.torch import save_file as _save_safetensors
 
         # Save weights (clone tied tensors to avoid shared memory error)
-        state_dict = {k: v.clone() for k, v in base_model.state_dict().items()}
+        state_dict = {k: v.detach().cpu().clone() for k, v in base_model.state_dict().items()}
         _save_safetensors(state_dict, str(pathlib.Path(path) / "model.safetensors"))
 
         # Save config with synchronized layer metadata to avoid arch validation issues.

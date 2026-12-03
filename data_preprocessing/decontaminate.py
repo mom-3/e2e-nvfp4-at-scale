@@ -17,33 +17,24 @@ Usage:
 Training rows must have a `moves_uci` column (list/sequence of UCI moves).
 """
 import argparse
-import glob
+import sys
 from pathlib import Path
 
 import chess
 import pandas as pd
 from tqdm import tqdm
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from llm_tokens.chess.puzzle_exclusions import position_keys, read_puzzles
+
 
 def collect_puzzle_fens(puzzle_paths) -> set[str]:
     """Unique normalized FENs (placement + side to move) from puzzle files."""
-    fens: set[str] = set()
-    for pattern in puzzle_paths:
-        for path in sorted(glob.glob(pattern)):
-            p = Path(path)
-            if p.suffix == ".csv":
-                df = pd.read_csv(path)
-            elif p.suffix == ".parquet":
-                df = pd.read_parquet(path)
-            else:
-                continue
-            if "FEN" not in df.columns:
-                print(f"[decon] no FEN column in {path}, skipping")
-                continue
-            for fen in df["FEN"].dropna():
-                parts = fen.strip().split()
-                fens.add(parts[0] + " " + parts[1] if len(parts) >= 2 else parts[0])
-    return fens
+    return {
+        " ".join(position[:2])
+        for row in read_puzzles(puzzle_paths)
+        for position in position_keys(row, raw=not bool(row.get("extra_info")))
+    }
 
 
 def _norm(board: chess.Board) -> str:

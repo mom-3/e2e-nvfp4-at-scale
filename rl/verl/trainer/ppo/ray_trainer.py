@@ -749,8 +749,9 @@ class RayPPOTrainer:
         if config.actor_rollout_ref.actor.get("use_rollout_log_probs", False):
             if not rollout_cfg.get("calculate_log_probs", False):
                 raise ValueError("actor.use_rollout_log_probs=True needs actor_rollout_ref.rollout.calculate_log_probs=True")
-            if rollout_cfg.name != "vllm" or rollout_cfg.get("mode", "sync") != "sync":
-                raise ValueError("actor.use_rollout_log_probs is implemented for the sync vLLM rollout only")
+            expected = "hf" if self.device_name == "xla" else "vllm"
+            if rollout_cfg.name != expected or rollout_cfg.get("mode", "sync") != "sync":
+                raise ValueError(f"actor.use_rollout_log_probs requires synchronous {expected} on this backend")
             # pi_old must be log_softmax(logits / T)[token], which is what the trainer computes. Truncation or
             # penalties change the sampling distribution in ways the trainer does not reproduce (and vLLM V0/V1
             # report them differently), so they are rejected rather than silently mismatched.
@@ -786,7 +787,7 @@ class RayPPOTrainer:
 
         if train_dataset is None:
             train_dataset = create_rl_dataset(
-                self.config.data.train_files, self.config.data, self.tokenizer, self.processor
+                self.config.data.train_files, self.config.data, self.tokenizer, self.processor, training=True
             )
         if val_dataset is None:
             val_dataset = create_rl_dataset(
@@ -954,6 +955,9 @@ class RayPPOTrainer:
         sample_outputs = []
         sample_scores = []
         sample_turns = []
+        chess_groups = defaultdict(list)
+        chess_diagnostics = self.config.actor_rollout_ref.actor.get("chess_diagnostics", False)
+        validation_samples = self.config.actor_rollout_ref.rollout.val_kwargs.n
 
         for test_data in self.val_dataloader:
             test_batch = DataProto.from_single_dict(test_data)
@@ -1049,6 +1053,14 @@ class RayPPOTrainer:
             reward_tensor = result["reward_tensor"]
             scores = reward_tensor.sum(-1).cpu().tolist()
             sample_scores.extend(scores)
+            if chess_diagnostics:
+                tiers = test_batch.non_tensor_batch.get("benchmark_tier")
+                if tiers is not None:
+                    for start in range(0, len(scores), validation_samples):
+                        group = slice(start, start + validation_samples)
+                        if any(tier != tiers[start] for tier in tiers[group]):
+                            raise RuntimeError("Chess benchmark tier changed within a validation group")
+                        chess_groups[str(tiers[start])].append(scores[group])
             
             if DEBUG:
                 print("{EVAL_REWARD:", scores[0], "}")
@@ -1106,6 +1118,10 @@ class RayPPOTrainer:
             metric_dict["val-aux/num_turns/max"] = sample_turns.max()
             metric_dict["val-aux/num_turns/mean"] = sample_turns.mean()
 
+        if chess_diagnostics:
+            from verl.trainer.ppo.chess_diagnostics import tier_metrics
+
+            metric_dict.update(tier_metrics(chess_groups))
         if DEBUG:
             print("{EVAL_END: Validation completed}")
         return metric_dict
@@ -1117,6 +1133,24 @@ class RayPPOTrainer:
         1. Ray resource pools from configuration
         2. Worker groups for each role (actor, critic, etc.)
         """
+        if self.device_name == "xla":
+            cfg = self.config.actor_rollout_ref
+            if (self.config.algorithm.adv_estimator != AdvantageEstimator.GRPO or self.use_rm
+                    or self.config.algorithm.use_kl_in_reward or cfg.actor.ppo_epochs != 1
+                    or cfg.actor.use_dynamic_bsz or cfg.model.get("use_remove_padding", False)
+                    or cfg.model.get("use_fused_kernels", False) or cfg.model.get("lora_rank", 0)
+                    or not cfg.actor.use_rollout_log_probs or cfg.actor.recompute_log_prob_for_metrics
+                    or not cfg.rollout.interactive_mode.enable or not cfg.rollout.thinking_mode.enable
+                    or cfg.rollout.tts_mode.enable
+                    or cfg.rollout.get("policy_lag", 0) not in (0, 4, 16)
+                    or cfg.actor.ppo_mini_batch_size != self.config.data.train_batch_size
+                    or not cfg.rollout.get("max_model_len") or self.config.trainer.profile_steps):
+                raise ValueError("Unsupported XLA chess GRPO configuration")
+            self.actor_rollout_wg = self.role_worker_mapping[Role.ActorRollout](cfg, self.tokenizer)
+            self.ref_policy_wg = self.actor_rollout_wg
+            self.async_rollout_mode = False
+            return
+
         self.resource_pool_manager.create_resource_pool()
 
         self.resource_pool_to_cls = {pool: {} for pool in self.resource_pool_manager.resource_pool_dict.values()}
@@ -2116,6 +2150,15 @@ class RayPPOTrainer:
 
                 # TODO: make a canonical logger that supports various backend
                 logger.log(data=metrics, step=self.global_steps)
+                chess_log = self.config.trainer.get("chess_diagnostics_jsonl")
+                if chess_log:
+                    selected = {
+                        key: float(value) for key, value in metrics.items()
+                        if key.startswith(("rollout_corr/", "val-chess/"))
+                        or key in {"actor/weight_drift_rel_l2", "actor/logit_drift_rel_l2", "actor/policy_lag"}
+                    }
+                    with open(chess_log, "a", encoding="utf-8") as output:
+                        output.write(json.dumps({"step": self.global_steps, **selected}) + "\n")
 
                 progress_bar.update(1)
                 self.global_steps += 1

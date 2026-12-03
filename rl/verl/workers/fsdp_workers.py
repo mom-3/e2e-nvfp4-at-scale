@@ -242,20 +242,14 @@ def _build_dataproto(
 ) -> DataProto:
     """Build a left-padded DataProto from raw (unpadded) token sequences."""
     input_ids = _left_pad_2d(token_seqs, pad_id, device)
-    B, L = input_ids.shape
-
-    attention_mask = (input_ids != pad_id).long()
-
-    # Position ids: pads get 0, real tokens get 0..seq_len-1
-    position_ids = torch.zeros_like(input_ids)
-    for i in range(B):
-        n_real = int(attention_mask[i].sum().item())
-        if n_real:
-            position_ids[i, L - n_real:] = torch.arange(n_real, device=device)
+    lengths = torch.tensor([len(seq) for seq in token_seqs], device=device)
+    position = torch.arange(input_ids.shape[1], device=device) - (input_ids.shape[1] - lengths[:, None])
+    attention_mask = (position >= 0).long()
+    position_ids = position.clamp_min(0)
 
     batch = TensorDict(
         {"input_ids": input_ids, "attention_mask": attention_mask, "position_ids": position_ids},
-        batch_size=B,
+        batch_size=len(token_seqs),
     )
     dp = DataProto(
         batch=batch,
@@ -1003,11 +997,12 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)
     @DistProfiler.annotate(color="red")
     def generate_multi_turn_sequences(self, prompts: DataProto):
-        # Support all hardwares
-        print("Generating multi-turn sequences")
-        prompts = prompts.to(get_device_id())
+        return self._generate_multi_turn_sequences(prompts.to(get_device_id()))
 
+    def _generate_multi_turn_sequences(self, prompts: DataProto):
+        """Run the shared chess turn loop with the worker's rollout engine."""
         assert self._is_rollout
+        host_device = prompts.batch["input_ids"].device
 
         pad_id: int = (
             self.generation_config.pad_token_id
@@ -1056,7 +1051,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
         timing_generate = {}
         with self.rollout_sharding_manager:
-            log_gpu_memory_usage("After entering rollout sharding manager", logger=logger)
+            if host_device.type != "cpu":
+                log_gpu_memory_usage("After entering rollout sharding manager", logger=logger)
 
             # preprocess_data allgathers across TP ranks so every rank sees the
             # full batch. States must be built AFTER this so all TP ranks have
@@ -1079,9 +1075,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             else:
                 # Fallback: strip left-padding from input_ids
                 prompt_ids_list = []
-                for row in prompts.batch["input_ids"]:
-                    ids = row.tolist()
-                    prompt_ids_list.append([t for t in ids if t != pad_id])
+                for row, mask in zip(prompts.batch["input_ids"], prompts.batch["attention_mask"], strict=True):
+                    prompt_ids_list.append(row[mask.bool()].tolist())
 
             raw_env_replies = prompts.non_tensor_batch.get("env_replies", None)
             states = [
@@ -1126,8 +1121,11 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                         [s.ctx for s in active_states],
                         pad_id=pad_id,
                         eos_id=eos_id,
-                        device=torch.device(get_device_id()),
+                        device=host_device,
                     )
+
+                    if host_device.type == "cpu" and is_validate:
+                        dp_active.meta_info.update(validate=True, do_sample=prompts.meta_info.get("do_sample", True))
 
                     # Per-round token budget: respect both round cap and remaining global budget
                     round_tokens = max_model_tokens - min(s.n_model_tokens for s in active_states)
@@ -1148,10 +1146,15 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                     for j, i in enumerate(active_idx):
                         state = states[i]
                         raw_row = out.batch["responses"][j]
-                        tokens, logprobs, n_drop = _extract_response_tokens_and_logprobs(
-                            raw_row, None if out_logprobs is None else out_logprobs[j], eos_id=eos_id, pad_id=pad_id
-                        )
-                        n_dropped_generated += n_drop
+                        if "response_lengths" in out.batch:
+                            length = int(out.batch["response_lengths"][j])
+                            tokens = raw_row[:length].tolist()
+                            logprobs = out_logprobs[j, :length].tolist() if out_logprobs is not None else None
+                        else:
+                            tokens, logprobs, n_drop = _extract_response_tokens_and_logprobs(
+                                raw_row, None if out_logprobs is None else out_logprobs[j], eos_id=eos_id, pad_id=pad_id
+                            )
+                            n_dropped_generated += n_drop
                         # print(f"[DEBUG multi-turn] tokens={tokens}")
                         # decoded = self.tokenizer.decode(tokens) #, skip_special_tokens=False
                         # print(f"[DEBUG multi-turn] decoded={decoded}")
@@ -1219,7 +1222,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                                 # print(f"[DEBUG multi-turn] no <call_env> and no EOS for sample {i} (length/other stop), finishing")
                             state.finished = True
 
-            log_gpu_memory_usage("After rollout generation", logger=logger)
+            if host_device.type != "cpu":
+                log_gpu_memory_usage("After rollout generation", logger=logger)
             if n_dropped_generated:
                 print(f"[warning multi-turn] ended {n_dropped_generated} turns at a generated pad-id token")
             n_ctx_limited = sum(1 for s in states if not s.finished and len(s.ctx) >= max_ctx_len)
@@ -1238,8 +1242,10 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             # same length — otherwise DataProto.concat fails on dim-1 mismatch.
             device = prompts.batch["input_ids"].device
             resp_len_tensor = torch.tensor(resp_len, dtype=torch.long, device=device)
-            dist.all_reduce(resp_len_tensor, op=dist.ReduceOp.MAX)
+            if dist.is_initialized():
+                dist.all_reduce(resp_len_tensor, op=dist.ReduceOp.MAX)
             resp_len = int(resp_len_tensor.item())
+            resp_len = max(resp_len, self.config.rollout.get("xla_response_pad", 0))
             # Pad responses and policy masks (right-pad is fine here — these are outputs, not inputs)
 
             def _right_pad(seqs, pad, length, device):
@@ -1252,7 +1258,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
             responses   = _right_pad([s.response_tokens for s in states], pad_id, resp_len, device)
             policy_mask = _right_pad([s.policy_mask      for s in states], 0,      resp_len, device)
-            response_mask = (responses != pad_id).to(prompts.batch["attention_mask"].dtype)
+            lengths = torch.tensor([len(s.response_tokens) for s in states], device=device)
+            response_mask = (torch.arange(resp_len, device=device) < lengths[:, None]).to(prompts.batch["attention_mask"].dtype)
             policy_mask   = policy_mask.to(prompts.batch["attention_mask"].dtype)
 
             assert not (policy_mask & ~response_mask).any(), \
@@ -1334,10 +1341,12 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             output = self.rollout_sharding_manager.postprocess_data(output)
 
         timing_generate.update(self.rollout_sharding_manager.timing)
-        timing_generate = reduce_timing(timing_generate)
+        if dist.is_initialized():
+            timing_generate = reduce_timing(timing_generate)
         output.meta_info["timing"] = timing_generate
         output = output.to("cpu")
-        get_torch_device().empty_cache()
+        if host_device.type != "cpu":
+            get_torch_device().empty_cache()
         return output
 
     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)
@@ -1417,9 +1426,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                 prompt_ids_list = [list(x) for x in prompts.non_tensor_batch["raw_prompt_ids"]]
             else:
                 prompt_ids_list = []
-                for row in prompts.batch["input_ids"]:
-                    ids = row.tolist()
-                    prompt_ids_list.append([t for t in ids if t != pad_id])
+                for row, mask in zip(prompts.batch["input_ids"], prompts.batch["attention_mask"], strict=True):
+                    prompt_ids_list.append(row[mask.bool()].tolist())
 
             raw_env_replies = prompts.non_tensor_batch.get("env_replies", None)
             states = [
@@ -1750,9 +1758,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                 prompt_ids_list = [list(x) for x in prompts.non_tensor_batch["raw_prompt_ids"]]
             else:
                 prompt_ids_list = []
-                for row in prompts.batch["input_ids"]:
-                    ids = row.tolist()
-                    prompt_ids_list.append([t for t in ids if t != pad_id])
+                for row, mask in zip(prompts.batch["input_ids"], prompts.batch["attention_mask"], strict=True):
+                    prompt_ids_list.append(row[mask.bool()].tolist())
 
             raw_env_replies = prompts.non_tensor_batch.get("env_replies", None)
             states = [
