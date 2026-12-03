@@ -7,12 +7,43 @@ uri="${3:?result prefix}"
 sum="${4:?bundle SHA256}"
 work=/var/lib/neon-chess
 mkdir -p "$work"
-exec > >(tee -a "$work/worker.log") 2>&1
+exec 8>"$work/bootstrap.lock"
+flock -n 8 || exit 0
+exec > >(tee "$work/worker.log" 8>&-) 2>&1
 cd "$work"
-trap 'status=$?; trap - EXIT; set +e; if command -v gcloud >/dev/null; then printf "%s\n" "$status" > exit.status; gcloud storage cp --quiet worker.log "$uri/$mode/worker.log"; gcloud storage cp --quiet exit.status "$uri/$mode/exit.status"; fi; shutdown -h now' EXIT
+log_publisher=
+finish() {
+    local status=$?
+    trap - EXIT
+    set +e
+    if [[ -n "$log_publisher" ]]; then
+        kill "$log_publisher"
+        wait "$log_publisher"
+    fi
+    if command -v gcloud >/dev/null; then
+        printf '%s\n' "$status" > exit.status
+        gcloud storage cp --quiet worker.log "$uri/$mode/worker.log"
+        gcloud storage cp --quiet exit.status "$uri/$mode/exit.status"
+    fi
+    if (( status == 0 )); then
+        # A guest poweroff can put these VMs into automatic repair.
+        # Request a Compute Engine stop after publishing the final results.
+        instance="$(metadata instance/name)"
+        zone="$(metadata instance/zone)"
+        project="$(metadata project/project-id)"
+        gcloud compute instances stop "${instance:?}" --zone="${zone##*/}" \
+            --project="${project:?}" --async --quiet
+    fi
+    exit "$status"
+}
+trap finish EXIT
 
-account="$(curl -fsS --retry 3 -H 'Metadata-Flavor: Google' \
-    http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email)"
+metadata() {
+    curl -fsS --retry 3 -H 'Metadata-Flavor: Google' \
+        "http://metadata.google.internal/computeMetadata/v1/$1"
+}
+
+account="$(metadata instance/service-accounts/default/email)"
 [[ "$account" == tpu-runner@memory-layers.iam.gserviceaccount.com ]] || exit 90
 export CLOUDSDK_CORE_ACCOUNT="$account"
 
@@ -23,6 +54,14 @@ if ! command -v gcloud >/dev/null; then
     apt-get -q update
     apt-get -qy install google-cloud-cli
 fi
+(
+    while true; do
+        gcloud storage cp --quiet worker.log "$uri/$mode/worker.log" >/dev/null 2>&1 || true
+        sleep 15
+    done
+) </dev/null >/dev/null 2>&1 8>&- &
+log_publisher=$!
+printf 'NEON_BOOT %s %s\n' "$mode" "$(date -u +'%FT%TZ')"
 gcloud storage cp --quiet "$bundle" bundle.tar.gz
 sha256sum --check <<<"$sum  bundle.tar.gz"
 tar -xzf bundle.tar.gz
@@ -37,4 +76,8 @@ curl -fsSL --retry 3 https://github.com/astral-sh/uv/releases/download/0.9.26/uv
     'tensordict==0.10.0' 'torchdata==0.11.0' codetiming psutil wandb pylatexenc
 export PATH="$work/venv/bin:$PATH"
 export NEON_RESULTS_GCS="$uri/$mode"
+# Compute Engine ct6e-standard-4t VMs have four local chips but no Cloud TPU
+# API tpu-env metadata. Use host bounds so PJRT can derive per-process bounds.
+export TPU_SKIP_MDS_QUERY=1 TPU_ACCELERATOR_TYPE=v6e-4 TPU_WORKER_ID=0 TPU_WORKER_HOSTNAMES=localhost
+export TPU_HOST_BOUNDS=1,1,1 TPU_CHIPS_PER_HOST_BOUNDS=2,2,1
 bash repo/scripts/chess_flex/worker.sh "$mode" "$work/data" "$work/artifacts"
