@@ -41,7 +41,7 @@ def create(name, startup):
         "instances", "create", name, "--async", "--machine-type=ct6e-standard-4t",
         "--image-project=ubuntu-os-accelerator-images",
         "--image-family=ubuntu-accel-2204-amd64-tpu-v5e-v5p-v6e",
-        "--provisioning-model=FLEX_START", "--maintenance-policy=TERMINATE",
+        "--provisioning-model=FLEX_START", "--maintenance-policy=TERMINATE", "--no-address",
         "--instance-termination-action=STOP", "--max-run-duration=10h",
         "--request-valid-for-duration=2h", f"--service-account={ACCOUNT}",
         "--scopes=https://www.googleapis.com/auth/cloud-platform",
