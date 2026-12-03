@@ -18,8 +18,8 @@ export LD_LIBRARY_PATH="$python_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 publish_stage() {
     local stage="$1"
     printf 'NEON_STAGE %s\n' "$stage"
+    date -u +'%FT%TZ' > "$work/$stage.done"
     if [[ -n "${NEON_RESULTS_GCS:-}" ]]; then
-        date -u +'%FT%TZ' > "$work/$stage.done"
         gcloud storage cp --quiet "$work/$stage.done" "$NEON_RESULTS_GCS/$stage.done"
     fi
 }
@@ -30,19 +30,24 @@ assert runtime.device_type() == "TPU" and runtime.global_runtime_device_count() 
 PY
 
 pretrain_config="$root/pretraining/config/configs/6p5e18/20m_alpha0.050.yaml"
-accelerate launch --tpu --num_processes 4 --main_training_function main \
-    pretraining/scripts/train/train_hf.py --config "$pretrain_config" \
-    --data_dir "$data/pretrain" --output_dir "$work/pretrain" --override \
-    "training.forward_precision=$mode" 'training.batch_size=8' \
-    'training.gradient_accumulation_steps=1' 'training.log_interval=16' \
-    'training.num_workers=0' 'training.persistent_workers=false' 'training.experiment_name=base' \
-    'data.pretrain_tokens=6291456' 'data.eval_holdout=0' 'data.eval_txt_files=[]'
-publish_stage pretrain
+pretrain_model="$work/pretrain/base/final"
+if [[ ! -s "$work/pretrain.done" || ! -s "$pretrain_model/config.json" || ! -s "$pretrain_model/model.safetensors" ]]; then
+    accelerate launch --tpu --num_processes 4 --main_training_function main \
+        pretraining/scripts/train/train_hf.py --config "$pretrain_config" \
+        --data_dir "$data/pretrain" --output_dir "$work/pretrain" --override \
+        "training.forward_precision=$mode" 'training.batch_size=8' \
+        'training.gradient_accumulation_steps=1' 'training.log_interval=16' \
+        'training.num_workers=0' 'training.persistent_workers=false' 'training.experiment_name=base' \
+        'data.pretrain_tokens=6291456' 'data.eval_holdout=0' 'data.eval_txt_files=[]'
+    publish_stage pretrain
+else
+    printf 'NEON_RESUME pretrain %s\n' "$pretrain_model"
+fi
 
 sft_config="$root/sft/config/configs/qwen_multiturn_sft/sft_config_multi_path_2048.yaml"
 accelerate launch --tpu --num_processes 4 --main_training_function main \
     sft/scripts/train/run_sft.py --config "$sft_config" \
-    --pretrained-model "$work/pretrain/base/final" --train-files "$data/cot" --block-size 512 \
+    --pretrained-model "$pretrain_model" --train-files "$data/cot/*/*.json*" --block-size 512 \
     --override "training.forward_precision=$mode" "training.save_dir=$work/sft" \
     'training.num_workers=0' 'training.persistent_workers=false' 'training.prefetch_factor=null' \
     'training.gradient_accumulation_steps=1' 'training.save_interval=100000' \

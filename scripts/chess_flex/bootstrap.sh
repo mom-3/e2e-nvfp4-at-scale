@@ -54,9 +54,15 @@ if ! command -v gcloud >/dev/null; then
     apt-get -q update
     apt-get -qy install google-cloud-cli
 fi
+previous_exit="$uri/$mode/exit.status"
+if gcloud storage ls "$previous_exit" >/dev/null 2>&1; then
+    gcloud storage mv --quiet "$previous_exit" "$uri/$mode/exit-$(date -u +'%Y%m%dT%H%M%SZ').status"
+fi
 (
     while true; do
-        gcloud storage cp --quiet worker.log "$uri/$mode/worker.log" >/dev/null 2>&1 || true
+        if cp worker.log worker.snapshot.log; then
+            gcloud storage cp --quiet worker.snapshot.log "$uri/$mode/worker.log" || true
+        fi
         sleep 15
     done
 ) </dev/null >/dev/null 2>&1 8>&- &
