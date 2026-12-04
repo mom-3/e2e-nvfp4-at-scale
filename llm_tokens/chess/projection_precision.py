@@ -32,11 +32,27 @@ def quantize(value, mode, *, weight):
     if mode == "bf16":
         return value.to(torch.bfloat16)
     value = value.float()
-    if mode in ("e4m3", "e4m6"):
-        mantissa, maximum = (3, 448) if mode == "e4m3" else (6, 504)
+    if mode == "e4m3":
+        block_size = 128
+        channels = value.shape[-1]
+        pad_channels = -channels % block_size
+        if weight:
+            outputs = value.shape[-2]
+            pad_outputs = -outputs % block_size
+            padded = F.pad(value, (0, pad_channels, 0, pad_outputs))
+            blocks = padded.unflatten(-1, (-1, block_size)).unflatten(-3, (-1, block_size))
+            scale = safe_scale(blocks.abs().amax((-3, -1), keepdim=True), 448)
+            decoded = (e4mx(blocks / scale, 3) * scale).flatten(-2).flatten(-3, -2)
+            return decoded[..., :outputs, :channels].to(torch.bfloat16)
+        padded = F.pad(value, (0, pad_channels))
+        blocks = padded.unflatten(-1, (-1, block_size))
+        scale = safe_scale(blocks.abs().amax(-1, keepdim=True), 448)
+        decoded = (e4mx(blocks / scale, 3) * scale).flatten(-2)
+        return decoded[..., :channels].to(torch.bfloat16)
+    if mode == "e4m6":
         amax = value.abs().amax(tuple(range(value.ndim)), keepdim=True) if weight else value.abs().amax(-1, keepdim=True)
-        scale = safe_scale(amax, maximum)
-        return (e4mx(value / scale, mantissa) * scale).to(torch.bfloat16)
+        scale = safe_scale(amax, 504)
+        return (e4mx(value / scale, 6) * scale).to(torch.bfloat16)
     if mode != "nvfp4":
         raise ValueError(mode)
     if value.shape[-1] % 16:
