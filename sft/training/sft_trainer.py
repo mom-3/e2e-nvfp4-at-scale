@@ -682,9 +682,16 @@ class SFTTrainer:
         self.model.train()
         check_finite = self.tcfg.get("check_finite", bool(self.forward_precision))
         trace_numerics = self.tcfg.get("trace_numerics", False)
+        xla = None
+        if self.acc.device.type == "xla":
+            import torch_xla as xla
+            from torch_xla.core import xla_model
         if check_finite or trace_numerics:
             require_finite(self.model.named_parameters(), step=self.current_step,
                            phase="sft_initial_weights", accelerator=self.acc)
+            if self.resume_path:
+                require_finite(self._optimizer_tensors(), step=self.current_step,
+                               phase="sft_initial_optimizer", accelerator=self.acc)
         if trace_numerics:
             self.acc.print(f"SFT_DIAGNOSTIC attention={self.acc.unwrap_model(self.model).config._attn_implementation}")
         
@@ -707,7 +714,7 @@ class SFTTrainer:
                     attention_mask = batch['attention_mask']
                     
                     # Get model output
-                    model_mask = causal_mask(attention_mask) if self.acc.device.type == "xla" else attention_mask
+                    model_mask = causal_mask(attention_mask) if xla is not None else attention_mask
                     try:
                         output = self.model(input_ids=input_ids, attention_mask=model_mask, use_cache=False)
                     finally:
@@ -734,9 +741,24 @@ class SFTTrainer:
                     
                     # Optimizer step (only when gradients are synchronized)
                     if self.acc.sync_gradients:
+                        if xla is not None:
+                            # Ranks can have different sequence widths. Execute local backward
+                            # before building the collective from the parameter gradients.
+                            xla.sync(wait=True)
                         if check_finite or trace is not None:
                             require_finite(((name, param.grad) for name, param in self.model.named_parameters()),
                                            step=step, phase="sft_pre_clip_gradient", accelerator=self.acc)
+                        if xla is not None:
+                            gradients = [
+                                param.grad
+                                for group in self.optimizer.param_groups
+                                for param in group["params"]
+                                if param.grad is not None
+                            ]
+                            if gradients:
+                                xla_model.all_reduce("sum", gradients, scale=1.0 / self.acc.num_processes)
+                            # Accelerate's clipping and optimizer wrappers share this flag.
+                            self.acc.gradient_state.is_xla_gradients_synced = True
                         # Gradient clipping
                         max_grad_norm = self.tcfg.get("max_grad_norm", None)
                         if max_grad_norm is not None:
@@ -744,11 +766,19 @@ class SFTTrainer:
                             if check_finite or trace is not None:
                                 require_finite([("global_grad_norm", grad_norm)], step=step,
                                                phase="sft_pre_adamw_norm", accelerator=self.acc)
+                            if trace is not None:
+                                require_finite(
+                                    ((name, param.grad) for name, param in self.model.named_parameters()),
+                                    step=step, phase="sft_post_clip_gradient", accelerator=self.acc,
+                                )
                         
                         self.optimizer.step()
-                        if trace is not None:
+                        if check_finite or trace is not None:
                             require_finite(self.model.named_parameters(), step=step,
-                                           phase="sft_post_adamw_weights", accelerator=self.acc)
+                                           phase="sft_post_optimizer_weights", accelerator=self.acc)
+                        if trace is not None:
+                            require_finite(self._optimizer_tensors(), step=step,
+                                           phase="sft_post_optimizer_state", accelerator=self.acc)
                         self.scheduler.step()
                         self.optimizer.zero_grad(set_to_none=True)
                         self.current_step += 1
@@ -777,6 +807,12 @@ class SFTTrainer:
         # Final checkpoint (includes optimizer states)
         self._save_ckpt(self.current_step, is_final=True)
         self.acc.end_training()
+
+    def _optimizer_tensors(self):
+        for name, parameter in self.model.named_parameters():
+            for key, value in self.optimizer.state.get(parameter, {}).items():
+                if isinstance(value, torch.Tensor):
+                    yield f"{name}.{key}", value.to(parameter.device)
     
     @torch.no_grad()
     def _evaluate(self, max_steps: Optional[int] = 50) -> Dict[str, float]:
@@ -1106,9 +1142,11 @@ class SFTTrainer:
           final/                          — final HF model files for parity with pretrain layout
           final/optimizer_states/         — final optimizer/scheduler/etc state
         """
-        if self.tcfg.get("check_finite", bool(self.forward_precision)):
+        if self.tcfg.get("check_finite", bool(self.forward_precision)) or self.tcfg.get("trace_numerics", False):
             require_finite(self.model.named_parameters(), step=step,
                            phase="sft_checkpoint", accelerator=self.acc)
+            require_finite(self._optimizer_tensors(), step=step,
+                           phase="sft_checkpoint_optimizer", accelerator=self.acc)
         if self.acc.device.type == "xla":
             # Accelerate's XLA save_state rendezvous requires every rank.
             self.acc.save_state(str(self.save_dir / "latest_ckpt"))

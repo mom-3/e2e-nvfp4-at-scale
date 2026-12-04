@@ -15,3 +15,9 @@ def expose_checkpoint_datasets(*loaders):
     for loader in loaders:
         if loader is not None and not hasattr(loader, "dataset"):
             loader.dataset = loader._loader.dataset
+
+
+def restore_tied_embeddings(model):
+    """XLA device placement can separate parameters tied on the host."""
+    if model.config.tie_word_embeddings:
+        model.tie_weights()
