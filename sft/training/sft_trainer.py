@@ -24,8 +24,9 @@ from accelerate.utils import InitProcessGroupKwargs
 from .sft_data_utils import create_sft_dataloader, create_multi_turn_sft_dataloader
 from .sft_loss import SFTLoss
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
+from llm_tokens.chess.numerics import ModuleFiniteTrace, require_finite, require_finite_flags
 from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
-from llm_tokens.chess.xla_ops import causal_mask, expose_checkpoint_datasets
+from llm_tokens.chess.xla_ops import causal_mask, expose_checkpoint_datasets, restore_tied_embeddings
 from .optim_sched import build_optimizer, build_scheduler
 from evaluation.example_evaluator import (
     HumanGamesEvaluator, PuzzlesEvaluator, RandomGamesEvaluator,
@@ -269,6 +270,8 @@ class SFTTrainer:
                 config=hf_config,
                 trust_remote_code=True,
                 **({"torch_dtype": torch.float32} if self.forward_precision else {}),
+                **({"attn_implementation": self.tcfg.attn_implementation}
+                   if self.tcfg.get("attn_implementation") else {}),
             )
 
             # apply new tokenizer special token ids
@@ -368,6 +371,8 @@ class SFTTrainer:
         
         if self.acc.device.type == "xla":
             expose_checkpoint_datasets(self.train_loader, self.eval_loader)
+            if self.forward_precision:
+                restore_tied_embeddings(self.acc.unwrap_model(self.model))
         self.acc.print(f"[SFT] Using device: {self.acc.device}")
         
         # ----- Directories & tracking -----
@@ -675,6 +680,13 @@ class SFTTrainer:
     def train(self):
         """Main training loop."""
         self.model.train()
+        check_finite = self.tcfg.get("check_finite", bool(self.forward_precision))
+        trace_numerics = self.tcfg.get("trace_numerics", False)
+        if check_finite or trace_numerics:
+            require_finite(self.model.named_parameters(), step=self.current_step,
+                           phase="sft_initial_weights", accelerator=self.acc)
+        if trace_numerics:
+            self.acc.print(f"SFT_DIAGNOSTIC attention={self.acc.unwrap_model(self.model).config._attn_implementation}")
         
         for epoch in range(self.current_epoch, self.epochs):
             self.current_epoch = epoch
@@ -687,6 +699,8 @@ class SFTTrainer:
             for batch_idx, batch in enumerate(it):
                 # Use accumulate context for gradient accumulation
                 with self.acc.accumulate(self.model):
+                    step = self.current_step + 1
+                    trace = ModuleFiniteTrace(self.model) if trace_numerics else None
                     # Forward pass
                     input_ids = batch['input_ids']
                     labels = batch['labels']
@@ -694,7 +708,13 @@ class SFTTrainer:
                     
                     # Get model output
                     model_mask = causal_mask(attention_mask) if self.acc.device.type == "xla" else attention_mask
-                    output = self.model(input_ids=input_ids, attention_mask=model_mask, use_cache=False)
+                    try:
+                        output = self.model(input_ids=input_ids, attention_mask=model_mask, use_cache=False)
+                    finally:
+                        if trace is not None:
+                            trace.close()
+                    if trace is not None:
+                        require_finite_flags(trace.forward, step=step, phase="sft_forward", accelerator=self.acc)
                     logits = output.logits if hasattr(output, 'logits') else output
                     
                     # Compute loss with masking
@@ -704,21 +724,36 @@ class SFTTrainer:
                         attention_mask=attention_mask,
                         return_metrics=True
                     )
+                    if check_finite or trace is not None:
+                        require_finite([("loss", loss)], step=step, phase="sft_loss", accelerator=self.acc)
                     
                     # Backward pass
                     self.acc.backward(loss)
+                    if trace is not None:
+                        require_finite_flags(trace.backward, step=step, phase="sft_backward", accelerator=self.acc)
                     
                     # Optimizer step (only when gradients are synchronized)
                     if self.acc.sync_gradients:
+                        if check_finite or trace is not None:
+                            require_finite(((name, param.grad) for name, param in self.model.named_parameters()),
+                                           step=step, phase="sft_pre_clip_gradient", accelerator=self.acc)
                         # Gradient clipping
                         max_grad_norm = self.tcfg.get("max_grad_norm", None)
                         if max_grad_norm is not None:
-                            self.acc.clip_grad_norm_(self.model.parameters(), max_grad_norm)
+                            grad_norm = self.acc.clip_grad_norm_(self.model.parameters(), max_grad_norm)
+                            if check_finite or trace is not None:
+                                require_finite([("global_grad_norm", grad_norm)], step=step,
+                                               phase="sft_pre_adamw_norm", accelerator=self.acc)
                         
                         self.optimizer.step()
+                        if trace is not None:
+                            require_finite(self.model.named_parameters(), step=step,
+                                           phase="sft_post_adamw_weights", accelerator=self.acc)
                         self.scheduler.step()
                         self.optimizer.zero_grad(set_to_none=True)
                         self.current_step += 1
+                        if trace is not None and self.acc.is_main_process:
+                            print(f"SFT_FINITE step={step} loss={metrics['loss']:.6g}", flush=True)
                         
                         # Logging
                         if self.current_step % self.log_interval == 0:
@@ -1071,6 +1106,9 @@ class SFTTrainer:
           final/                          — final HF model files for parity with pretrain layout
           final/optimizer_states/         — final optimizer/scheduler/etc state
         """
+        if self.tcfg.get("check_finite", bool(self.forward_precision)):
+            require_finite(self.model.named_parameters(), step=step,
+                           phase="sft_checkpoint", accelerator=self.acc)
         if self.acc.device.type == "xla":
             # Accelerate's XLA save_state rendezvous requires every rank.
             self.acc.save_state(str(self.save_dir / "latest_ckpt"))

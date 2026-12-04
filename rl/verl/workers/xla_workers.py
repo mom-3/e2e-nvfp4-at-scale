@@ -8,7 +8,9 @@ import torch
 from omegaconf import OmegaConf
 from transformers import AutoModelForCausalLM, get_scheduler
 
+from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
+from llm_tokens.chess.xla_ops import restore_tied_embeddings
 from verl import DataProto
 from verl.trainer.ppo.chess_diagnostics import relative_l2
 from verl.workers.actor.dp_actor import DataParallelPPOActor
@@ -56,7 +58,7 @@ class XLAWorkerGroup:
         self.micro_batch = actor_cfg.ppo_micro_batch_size_per_gpu
         if self.micro_batch % count or actor_cfg.ppo_mini_batch_size % self.micro_batch:
             raise ValueError("XLA actor microbatch must be divisible by the mesh and divide the minibatch")
-        self.model = self._model()
+        self.model = self._model(check_checkpoint=True)
         self.generation_config = self.model.generation_config
         optim = config.actor.optim
         self.optimizer = torch.optim.AdamW(
@@ -81,12 +83,16 @@ class XLAWorkerGroup:
             self._previous_weights = self.snapshots.get(0) if self.lag else self._model_state()
             self._previous_logits = self._probe_logits()
 
-    def _model(self):
+    def _model(self, *, check_checkpoint=False):
         model = AutoModelForCausalLM.from_pretrained(
             self.config.model.path, torch_dtype=torch.float32, attn_implementation="eager",
         )
+        if check_checkpoint:
+            require_finite(model.named_parameters(), step=0, phase="grpo_checkpoint")
         prepare_training_model(model, self.config.model.forward_precision, "adamw")
-        return model.to(self.device)
+        model = model.to(self.device)
+        restore_tied_embeddings(model)
+        return model
 
     def _model_state(self):
         return {name: tensor.detach().cpu().clone() for name, tensor in self.model.state_dict().items()}
