@@ -19,13 +19,18 @@ publish() {
 
 parallelism="${GRPO_MAX_CONCURRENT:-3}"
 [[ "$parallelism" =~ ^[1-6]$ ]] || { echo "Expected 1 to 6 concurrent arms" >&2; exit 2; }
-if ! archived="$(gcloud storage ls --recursive "$prefix/" 2>&1)"; then
-    if [[ "$archived" != *"One or more URLs matched no objects"* ]]; then
-        printf '%s\n' "$archived" >&2
-        exit 1
+
+refresh_archive() {
+    if ! archived="$(gcloud storage ls --recursive "$prefix/" 2>&1)"; then
+        if [[ "$archived" != *"One or more URLs matched no objects"* ]]; then
+            printf '%s\n' "$archived" >&2
+            return 1
+        fi
+        archived=""
     fi
-    archived=""
-fi
+}
+
+refresh_archive
 for interval in "$steps" "$test_freq" "$save_freq"; do
     [[ "$interval" =~ ^[1-9][0-9]*$ ]] || { echo "GRPO intervals must be positive integers" >&2; exit 2; }
 done
@@ -35,7 +40,19 @@ is_archived() {
 }
 
 evaluate_arm() {
+    local precision="$1" lag="$2"
+    local run="$work/runs/$precision/lag-$lag/seed-42"
+    local remote="$prefix/$precision/lag-$lag/seed-42"
+    if is_archived "$remote/full_eval.json"; then
+        echo "GRPO_SKIP_FULL_EVAL precision=$precision lag=$lag seed=42"
+        return
+    fi
+    echo "GRPO_EVAL_START precision=$precision lag=$lag seed=42"
     if [[ ! -s "$run/full_eval.json" ]]; then
+        if [[ ! -s "$run/global_step_$steps/actor/learner.pt" ]]; then
+            printf 'Final learner checkpoint missing for %s lag %s\n' "$precision" "$lag" >&2
+            return 1
+        fi
         python "$root/scripts/chess_grpo/eval_full_benchmark.py" \
             --checkpoint "$run/global_step_$steps" --step "$steps" \
             --config "$run/hydra/.hydra/config.yaml" --benchmark-dir "$work/data/benchmark" \
@@ -57,19 +74,16 @@ run_arm() {
     mkdir -p "$run"
     if is_archived "$remote/complete.json"; then
         echo "GRPO_SKIP_COMPLETE precision=$precision lag=$lag seed=42"
-        evaluate_arm
         return
     fi
     if [[ -f "$run/complete.json" ]]; then
         publish_complete
-        evaluate_arm
         return
     fi
     python "$root/scripts/chess_grpo/metrics.py" resume "$run" "$lag" "$steps" --test-freq "$test_freq" --require-k3
     if [[ -f "$run/latest_checkpointed_iteration.txt" ]] && [[ "$(cat "$run/latest_checkpointed_iteration.txt")" == "$steps" ]]; then
         python "$root/scripts/chess_grpo/metrics.py" complete "$run" "$lag" "$steps" --test-freq "$test_freq" --require-k3
         publish_complete
-        evaluate_arm
         return
     fi
     echo "GRPO_START precision=$precision lag=$lag seed=42"
@@ -120,7 +134,6 @@ run_arm() {
     find "$run" -mindepth 1 -maxdepth 1 -type d -name 'global_step_*' | while IFS= read -r checkpoint; do
         if [[ "${checkpoint##*/}" != "global_step_$steps" ]]; then rm -r -- "$checkpoint"; fi
     done
-    evaluate_arm
 }
 
 status=0
@@ -142,10 +155,34 @@ reap_arm() {
     done
     running=("${remaining[@]}")
 }
+
+launch_arm() {
+    "$@" &
+    running+=("$!")
+    if (( ${#running[@]} >= parallelism )); then
+        reap_arm
+    fi
+}
+
+wait_for_arms() {
+    while (( ${#running[@]} > 0 )); do
+        reap_arm
+    done
+    return "$status"
+}
+
+precisions=()
+lags=(0 2 4 8 16 32 64)
 for precision in bf16 e4m3 nvfp4; do
     if [[ "$selection" != all && "$selection" != "$precision" ]]; then
         [[ "$selection" == both && "$precision" != e4m3 ]] || continue
     fi
+    precisions+=("$precision")
+done
+(( ${#precisions[@]} )) || { echo "Unknown precision selection: $selection" >&2; exit 2; }
+
+echo "GRPO_PHASE training precision=$selection"
+for precision in "${precisions[@]}"; do
     mapfile -t configs < <(find "$work/models/$precision" -path '*/final/config.json' -print)
     if (( ${#configs[@]} != 1 )); then
         printf 'Expected one exported HF checkpoint for %s, found %s
@@ -153,20 +190,30 @@ for precision in bf16 e4m3 nvfp4; do
         exit 1
     fi
     model="$(dirname -- "${configs[0]}")"
-    for lag in 0 2 4 8 16 32 64; do
-        if is_archived "$prefix/$precision/lag-$lag/seed-42/complete.json" \
-            && is_archived "$prefix/$precision/lag-$lag/seed-42/full_eval.json"; then
+    for lag in "${lags[@]}"; do
+        if is_archived "$prefix/$precision/lag-$lag/seed-42/complete.json"; then
             echo "GRPO_SKIP_COMPLETE precision=$precision lag=$lag seed=42"
             continue
         fi
-        run_arm "$precision" "$lag" "$model" &
-        running+=("$!")
-        if (( ${#running[@]} >= parallelism )); then
-            reap_arm
+        launch_arm run_arm "$precision" "$lag" "$model"
+    done
+done
+wait_for_arms
+
+refresh_archive
+for precision in "${precisions[@]}"; do
+    for lag in "${lags[@]}"; do
+        if ! is_archived "$prefix/$precision/lag-$lag/seed-42/complete.json"; then
+            printf 'Training completion marker missing for %s lag %s\n' "$precision" "$lag" >&2
+            exit 1
         fi
     done
 done
-while (( ${#running[@]} > 0 )); do
-    reap_arm
+
+echo "GRPO_PHASE full_eval precision=$selection"
+for precision in "${precisions[@]}"; do
+    for lag in "${lags[@]}"; do
+        launch_arm evaluate_arm "$precision" "$lag"
+    done
 done
-exit "$status"
+wait_for_arms

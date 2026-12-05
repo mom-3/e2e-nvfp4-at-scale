@@ -97,8 +97,9 @@ def render(report, prefix, arms, objects, vm_states, steps, test_freq):
         "The Spot A100 VMs run up to three arms each under CUDA MPS, with four training prompts "
         "and eight sampled responses per prompt. Each arm uses its exact delayed policy snapshot.",
         "",
-        f"The 20-puzzle panel is evaluated every {test_freq} updates. The full benchmark runs after "
-        "training and covers all five tiers. The k3 KL uses a positive log-ratio cap of 20.",
+        f"The 20-puzzle panel is evaluated every {test_freq} updates. The full benchmark covers all "
+        "five tiers and starts once all seven lags finish training on that VM. "
+        "The k3 KL uses a positive log-ratio cap of 20.",
         "",
         f"Artifacts are under `{prefix}/{{precision}}/lag-{{S}}/seed-42/`.",
         "",
