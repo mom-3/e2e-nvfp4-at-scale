@@ -28,7 +28,9 @@ from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from pprint import pprint
+from shutil import rmtree
 from typing import Optional, Type
 
 import numpy as np
@@ -1139,7 +1141,7 @@ class RayPPOTrainer:
         """
         if self.local_chess_worker:
             cfg = self.config.actor_rollout_ref
-            allowed_lags = (0, 4, 16) if self.device_name == "xla" else (0, 2, 4, 8, 16, 32)
+            allowed_lags = (0, 4, 16) if self.device_name == "xla" else (0, 2, 4, 8, 16, 32, 64)
             if self.device_name != "xla" and (
                 self.device_name != "cuda" or self.config.trainer.n_gpus_per_node != 1
                 or self.config.trainer.nnodes != 1
@@ -1316,11 +1318,21 @@ class RayPPOTrainer:
         )
 
         # latest checkpointed iteration tracker (for atomic usage)
-        local_latest_checkpointed_iteration = os.path.join(
-            self.config.trainer.default_local_dir, "latest_checkpointed_iteration.txt"
-        )
-        with open(local_latest_checkpointed_iteration, "w") as f:
-            f.write(str(self.global_steps))
+        checkpoint_root = Path(self.config.trainer.default_local_dir)
+        marker = checkpoint_root / "latest_checkpointed_iteration.txt"
+        staged_marker = marker.with_suffix(".tmp")
+        staged_marker.write_text(str(self.global_steps))
+        staged_marker.replace(marker)
+        if self.local_chess_worker and not self.use_critic and max_actor_ckpt_to_keep:
+            # A stop between checkpoint and metrics publication may require the prior checkpoint.
+            keep = max(2, max_actor_ckpt_to_keep)
+            checkpoint_versions = sorted(
+                (int(path.name.removeprefix("global_step_")), path)
+                for path in checkpoint_root.glob("global_step_*")
+                if path.is_dir() and path.name.removeprefix("global_step_").isdigit()
+            )
+            for _, path in checkpoint_versions[:-keep]:
+                rmtree(path)
 
     def _load_checkpoint(self):
         if self.config.trainer.resume_mode == "disable":

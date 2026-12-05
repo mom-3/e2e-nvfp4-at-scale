@@ -12,7 +12,7 @@ cd "$run_dir"
 precision="$(metadata grpo-precision)"
 prefix="$(metadata grpo-prefix)"
 bundle="$(metadata grpo-bundle)"
-case "$precision" in bf16|nvfp4|both) ;; *) exit 2 ;; esac
+case "$precision" in bf16|e4m3|nvfp4|both|all) ;; *) exit 2 ;; esac
 
 if [[ -x /opt/conda/bin/python ]]; then
     export PATH="/opt/conda/bin:$PATH"
@@ -29,10 +29,12 @@ done
 "$python_bin" --version
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 
-for mode in bf16 nvfp4; do
-    [[ "$precision" == both || "$precision" == "$mode" ]] || continue
+for mode in bf16 e4m3 nvfp4; do
+    if [[ "$precision" != all && "$precision" != "$mode" ]]; then
+        [[ "$precision" == both && "$mode" != e4m3 ]] || continue
+    fi
     if [[ ! -e "$mode.checkpoint-ready" ]]; then
-        gcloud storage cp "${prefix%/grpo}/$mode/sft.tar" "$mode.sft.tar"
+        gcloud storage cp "${prefix%/*}/$mode/sft.tar" "$mode.sft.tar"
         mkdir -p "models/$mode"
         tar -xf "$mode.sft.tar" -C "models/$mode"
         rm "$mode.sft.tar"
@@ -78,4 +80,9 @@ if ! printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
 fi
 trap 'printf "quit\n" | nvidia-cuda-mps-control || true' EXIT
 echo "GRPO_MPS_READY precision=$precision bundle=$bundle"
-bash repo/scripts/chess_grpo/sweep.sh "$precision" "$prefix" "$run_dir"
+phase_dir="$run_dir/${prefix##*/}"
+mkdir -p "$phase_dir"
+for directory in data models venv; do
+    ln -sfn "$run_dir/$directory" "$phase_dir/$directory"
+done
+bash repo/scripts/chess_grpo/sweep.sh "$precision" "$prefix" "$phase_dir"

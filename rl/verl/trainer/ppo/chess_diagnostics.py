@@ -15,8 +15,13 @@ def importance_metrics(log_ratios):
     # Normalize before exponentiation so ESS stays stable even for extreme ratios.
     weights = log_ratios.softmax(dim=0)
     ess = weights.square().sum().reciprocal().item()
+    # Schulman k3 on behavior tokens. Cap the whole integrand's input to
+    # avoid overflow, and use expm1 to preserve small deviations from zero.
+    k3_log_ratios = log_ratios.clamp(max=20.0)
+    kl_k3 = (torch.expm1(k3_log_ratios) - k3_log_ratios).clamp_min(0).mean().item()
     return {
         "rollout_corr/kl_k1": -log_ratios.mean().item(),
+        "rollout_corr/kl_k3": kl_k3,
         "rollout_corr/ess": ess,
         "rollout_corr/ess_fraction": ess / log_ratios.numel(),
         "rollout_corr/policy_tokens": log_ratios.numel(),
