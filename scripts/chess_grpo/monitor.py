@@ -49,7 +49,8 @@ def render(report, futures, objects, vm_states):
         f"Last checked {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}.",
         "",
         "Each arm starts from the matching 50M H100 SFT export and runs 48 learner updates at seed 42. "
-        "The two Spot A100 40 GB VMs each run six arms in ascending lag. The single-GPU worker "
+        "The two Spot A100 40 GB VMs run up to two unfinished arms concurrently with CUDA MPS. "
+        "The single-GPU worker "
         "replays the exact delayed behavior snapshot for each rollout and uses the sampled token "
         "log probabilities in GRPO. The jobs measure policy staleness under controlled lag.",
         "",
@@ -59,6 +60,11 @@ def render(report, futures, objects, vm_states):
         "learner weights and FP32 logits on a fixed probe.",
         "",
         "The A100 runs NVFP4 forward emulation with BF16 matmuls, FP32 master weights and AdamW.",
+        "",
+        "The optimized workers keep four training prompts and eight samples per prompt. They process "
+        "the 32 rollouts in one actor microbatch and preserve the original eight-sample loss groups. "
+        "Validation processes all 20 puzzles in one batch. Completed arms retain the original settings "
+        "and archives. In-progress arms resume from their last checkpoint.",
         "",
         f"Artifacts are under `{PREFIX}/{{precision}}/lag-{{S}}/seed-42/`.",
         "",

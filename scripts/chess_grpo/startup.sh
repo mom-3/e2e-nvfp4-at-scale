@@ -57,9 +57,25 @@ if [[ ! -e environment.ready ]]; then
     touch environment.ready
 fi
 
-if [[ ! -e bundle.ready ]]; then
+if [[ ! -f source.bundle ]] || [[ "$(cat source.bundle)" != "$bundle" ]]; then
     until gcloud storage cp "$bundle" source.tgz; do sleep 20; done
     tar -xzf source.tgz
-    touch bundle.ready
+    printf '%s\n' "$bundle" > source.bundle.tmp
+    mv source.bundle.tmp source.bundle
 fi
-exec bash repo/scripts/chess_grpo/sweep.sh "$precision" "$prefix" "$run_dir"
+
+export CUDA_MPS_PIPE_DIRECTORY="$run_dir/mps/pipe"
+export CUDA_MPS_LOG_DIRECTORY="$run_dir/mps/log"
+export TORCHINDUCTOR_CACHE_DIR="$run_dir/torchinductor-cache"
+export TORCHINDUCTOR_COMPILE_THREADS=2
+python_include="$(venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("include"))')"
+if [[ ! -r "$python_include/Python.h" ]]; then
+    NEEDRESTART_MODE=l apt-get install -y --no-install-recommends python3-dev
+fi
+mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY" "$TORCHINDUCTOR_CACHE_DIR"
+if ! printf 'get_server_list\n' | nvidia-cuda-mps-control >/dev/null 2>&1; then
+    nvidia-cuda-mps-control -d
+fi
+trap 'printf "quit\n" | nvidia-cuda-mps-control || true' EXIT
+echo "GRPO_MPS_READY precision=$precision bundle=$bundle"
+bash repo/scripts/chess_grpo/sweep.sh "$precision" "$prefix" "$run_dir"
