@@ -247,3 +247,51 @@ class XLATurnRollout(HFRollout):
             {"responses": response, "rollout_log_probs": log_prob, "response_lengths": response_lengths},
             batch_size=count,
         ))
+
+
+class CUDATurnRollout(HFRollout):
+    """Generate chess segments with the CUDA KV cache and behavior-token log probabilities."""
+
+    def __init__(self, module, config):
+        super().__init__(module, config)
+        self.device = next(module.parameters()).device
+        seed = int(config.get("seed", 42))
+        self.generator = torch.Generator(device=self.device).manual_seed(seed)
+
+    @torch.no_grad()
+    def generate_sequences(self, prompts, *, stop_token_ids, max_tokens, n):
+        if n != 1:
+            raise ValueError("The chess controller must expand sampling groups")
+        pad_id = prompts.meta_info["pad_token_id"]
+        stops = list(dict.fromkeys([prompts.meta_info["eos_token_id"], *stop_token_ids]))
+        sampling = self.config.val_kwargs if prompts.meta_info.get("validate", False) else self.config
+        do_sample = prompts.meta_info.get("do_sample", True)
+        kwargs = dict(temperature=float(sampling.temperature), top_k=0, top_p=1.0) if do_sample else {}
+        input_ids = prompts.batch["input_ids"].to(self.device)
+        attention_mask = prompts.batch["attention_mask"].to(self.device)
+        max_tokens = min(max_tokens, int(self.config.max_model_len) - input_ids.size(1))
+        if max_tokens < 1:
+            raise ValueError("No generation budget remains in the configured model context")
+
+        self.module.eval()
+        with torch.random.fork_rng(devices=[self.device.index]):
+            torch.cuda.set_rng_state(self.generator.get_state(), self.device)
+            output = self.module.generate(
+                input_ids=input_ids, attention_mask=attention_mask,
+                generation_config=GenerationConfig(
+                    do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs,
+                ),
+                max_new_tokens=max_tokens, output_scores=True, return_dict_in_generate=True, use_cache=True,
+            )
+            self.generator.set_state(torch.cuda.get_rng_state(self.device))
+
+        responses = output.sequences[:, input_ids.size(1):]
+        scores = torch.stack(output.scores, dim=1).float()
+        log_probs = scores.log_softmax(-1).gather(-1, responses.unsqueeze(-1)).squeeze(-1)
+        stop_mask = torch.isin(responses, torch.tensor(stops, device=self.device))
+        positions = torch.arange(responses.size(1), device=self.device)
+        lengths = torch.where(stop_mask, positions + 1, responses.size(1)).amin(dim=1)
+        return DataProto(batch=TensorDict(
+            {"responses": responses.cpu(), "rollout_log_probs": log_probs.cpu(), "response_lengths": lengths.cpu()},
+            batch_size=len(prompts),
+        ))

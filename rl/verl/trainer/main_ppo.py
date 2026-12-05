@@ -33,7 +33,7 @@ def main(config):
 
 # Define a function to run the PPO-like training process
 def run_ppo(config) -> None:
-    if config.trainer.device == "xla":
+    if config.trainer.device == "xla" or config.trainer.get("local_chess", False):
         TaskRunner().run(config)
         return
 
@@ -112,11 +112,17 @@ class TaskRunner:
                 if not is_version_ge(pkg="vllm", minver="0.7.3"):
                     raise NotImplementedError("PPO LoRA is not supported before vllm 0.7.3")
 
+        local_chess = config.trainer.device == "xla" or config.trainer.get("local_chess", False)
+
         # Define worker classes based on the actor strategy.
         if config.trainer.device == "xla":
             from verl.workers.xla_workers import XLAWorkerGroup
 
             actor_rollout_cls, ray_worker_group_cls = XLAWorkerGroup, None
+        elif local_chess:
+            from verl.workers.cuda_chess_workers import CUDAChessWorkerGroup
+
+            actor_rollout_cls, ray_worker_group_cls = CUDAChessWorkerGroup, None
         elif config.actor_rollout_ref.actor.strategy in ["fsdp", "fsdp2"]:
             assert config.critic.strategy in ["fsdp", "fsdp2"]
             from verl.single_controller.ray import RayWorkerGroup
@@ -147,7 +153,7 @@ class TaskRunner:
         from verl.trainer.ppo.ray_trainer import ResourcePoolManager, Role
 
         # Map roles to their corresponding remote worker classes.
-        if config.trainer.device == "xla":
+        if local_chess:
             role_worker_mapping = {Role.ActorRollout: actor_rollout_cls}
         else:
             role_worker_mapping = {Role.ActorRollout: ray.remote(actor_rollout_cls), Role.Critic: ray.remote(CriticWorker)}
@@ -170,8 +176,8 @@ class TaskRunner:
         # finally, we combine all the rewards together
         # The reward type depends on the tag of the data
         if config.reward_model.enable:
-            if config.trainer.device == "xla":
-                raise ValueError("XLA chess GRPO requires the rule-based reward")
+            if local_chess:
+                raise ValueError("Local chess GRPO requires the rule-based reward")
             if config.reward_model.strategy in ["fsdp", "fsdp2"]:
                 from verl.workers.fsdp_workers import RewardModelWorker
             elif config.reward_model.strategy == "megatron":
@@ -184,7 +190,7 @@ class TaskRunner:
         # Add a reference policy worker if KL loss or KL reward is used.
         if config.algorithm.use_kl_in_reward or config.actor_rollout_ref.actor.use_kl_loss:
             role_worker_mapping[Role.RefPolicy] = (
-                actor_rollout_cls if config.trainer.device == "xla" else ray.remote(ActorRolloutRefWorker)
+                actor_rollout_cls if local_chess else ray.remote(ActorRolloutRefWorker)
             )
             mapping[Role.RefPolicy] = global_pool_id
 

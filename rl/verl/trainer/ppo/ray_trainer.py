@@ -579,6 +579,10 @@ class RayPPOTrainer:
         self._validate_config()
         self._create_dataloader(train_dataset, val_dataset, collate_fn, train_sampler)
 
+    @property
+    def local_chess_worker(self):
+        return self.device_name == "xla" or self.config.trainer.get("local_chess", False)
+
     def _validate_config(self):
         config = self.config
         # number of GPUs total
@@ -749,7 +753,7 @@ class RayPPOTrainer:
         if config.actor_rollout_ref.actor.get("use_rollout_log_probs", False):
             if not rollout_cfg.get("calculate_log_probs", False):
                 raise ValueError("actor.use_rollout_log_probs=True needs actor_rollout_ref.rollout.calculate_log_probs=True")
-            expected = "hf" if self.device_name == "xla" else "vllm"
+            expected = "hf" if self.local_chess_worker else "vllm"
             if rollout_cfg.name != expected or rollout_cfg.get("mode", "sync") != "sync":
                 raise ValueError(f"actor.use_rollout_log_probs requires synchronous {expected} on this backend")
             # pi_old must be log_softmax(logits / T)[token], which is what the trainer computes. Truncation or
@@ -1133,8 +1137,14 @@ class RayPPOTrainer:
         1. Ray resource pools from configuration
         2. Worker groups for each role (actor, critic, etc.)
         """
-        if self.device_name == "xla":
+        if self.local_chess_worker:
             cfg = self.config.actor_rollout_ref
+            allowed_lags = (0, 4, 16) if self.device_name == "xla" else (0, 2, 4, 8, 16, 32)
+            if self.device_name != "xla" and (
+                self.device_name != "cuda" or self.config.trainer.n_gpus_per_node != 1
+                or self.config.trainer.nnodes != 1
+            ):
+                raise ValueError("The local CUDA chess worker requires exactly one GPU")
             if (self.config.algorithm.adv_estimator != AdvantageEstimator.GRPO or self.use_rm
                     or self.config.algorithm.use_kl_in_reward or cfg.actor.ppo_epochs != 1
                     or cfg.actor.use_dynamic_bsz or cfg.model.get("use_remove_padding", False)
@@ -1142,10 +1152,10 @@ class RayPPOTrainer:
                     or not cfg.actor.use_rollout_log_probs or cfg.actor.recompute_log_prob_for_metrics
                     or not cfg.rollout.interactive_mode.enable or not cfg.rollout.thinking_mode.enable
                     or cfg.rollout.tts_mode.enable
-                    or cfg.rollout.get("policy_lag", 0) not in (0, 4, 16)
+                    or cfg.rollout.get("policy_lag", 0) not in allowed_lags
                     or cfg.actor.ppo_mini_batch_size != self.config.data.train_batch_size
                     or not cfg.rollout.get("max_model_len") or self.config.trainer.profile_steps):
-                raise ValueError("Unsupported XLA chess GRPO configuration")
+                raise ValueError("Unsupported local chess GRPO configuration")
             self.actor_rollout_wg = self.role_worker_mapping[Role.ActorRollout](cfg, self.tokenizer)
             self.ref_policy_wg = self.actor_rollout_wg
             self.async_rollout_mode = False
@@ -2155,7 +2165,10 @@ class RayPPOTrainer:
                     selected = {
                         key: float(value) for key, value in metrics.items()
                         if key.startswith(("rollout_corr/", "val-chess/"))
-                        or key in {"actor/weight_drift_rel_l2", "actor/logit_drift_rel_l2", "actor/policy_lag"}
+                        or key in {
+                            "actor/weight_drift_rel_l2", "actor/logit_drift_rel_l2", "actor/policy_lag",
+                            "actor/learner_version", "actor/behavior_version", "actor/grad_norm",
+                        }
                     }
                     with open(chess_log, "a", encoding="utf-8") as output:
                         output.write(json.dumps({"step": self.global_steps, **selected}) + "\n")

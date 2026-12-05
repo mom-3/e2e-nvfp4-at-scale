@@ -39,12 +39,6 @@ from verl.utils.torch_functional import logprobs_from_logits
 from verl.utils.ulysses import gather_outpus_and_unpad, ulysses_pad, ulysses_pad_and_slice_inputs
 from verl.workers.actor import BasePPOActor
 
-if is_cuda_available:
-    from flash_attn.bert_padding import index_first_axis, pad_input, rearrange, unpad_input
-elif is_npu_available:
-    from transformers.integrations.npu_flash_attention import index_first_axis, pad_input, rearrange, unpad_input
-
-
 __all__ = ["DataParallelPPOActor"]
 
 logger = logging.getLogger(__file__)
@@ -52,12 +46,13 @@ logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
 
 class DataParallelPPOActor(BasePPOActor):
-    def __init__(self, config, actor_module: nn.Module, actor_optimizer: torch.optim.Optimizer = None, xla_mesh=None):
+    def __init__(self, config, actor_module: nn.Module, actor_optimizer: torch.optim.Optimizer = None, xla_mesh=None, *, explicit_precision=False):
         """When optimizer is None, it is Reference Policy"""
         super().__init__(config)
         self.actor_module = actor_module
         self.actor_optimizer = actor_optimizer
         self.xla_mesh = xla_mesh
+        self.explicit_precision = explicit_precision
         self.optimizer_updates = 0
         self.rank = torch.distributed.get_rank() if torch.distributed.is_initialized() else 0
         self.xla_device = next(actor_module.parameters()).device if xla_mesh is not None else None
@@ -115,7 +110,7 @@ class DataParallelPPOActor(BasePPOActor):
                         [inputs[key] for inputs in micro_batch["multi_modal_inputs"]], dim=0
                     )
 
-        amp = nullcontext() if self.xla_mesh is not None else torch.autocast(
+        amp = nullcontext() if self.xla_mesh is not None or self.explicit_precision else torch.autocast(
             device_type=self.device_name, dtype=torch.bfloat16
         )
         with amp:
@@ -136,6 +131,10 @@ class DataParallelPPOActor(BasePPOActor):
                 position_ids = position_ids.transpose(0, 1)  # (bsz, 3, seqlen) -> (3, bsz, seqlen)
 
             if self.use_remove_padding:
+                if is_cuda_available:
+                    from flash_attn.bert_padding import index_first_axis, pad_input, rearrange, unpad_input
+                elif is_npu_available:
+                    from transformers.integrations.npu_flash_attention import index_first_axis, pad_input, rearrange, unpad_input
                 input_ids_rmpad, indices, cu_seqlens, *_ = unpad_input(
                     input_ids.unsqueeze(-1), attention_mask
                 )  # input_ids_rmpad (total_nnz, ...)
@@ -418,8 +417,9 @@ class DataParallelPPOActor(BasePPOActor):
         for micro_batch in micro_batches:
             if isinstance(micro_batch, DataProto):
                 micro_batch = {**micro_batch.batch, **micro_batch.non_tensor_batch}
-            if self.xla_device is not None:
-                micro_batch = {key: value.to(self.xla_device) for key, value in micro_batch.items()}
+            if self.xla_device is not None or self.explicit_precision:
+                device = next(self.actor_module.parameters()).device
+                micro_batch = {key: value.to(device) for key, value in micro_batch.items()}
             with torch.no_grad():
                 entropy, log_probs, self_certainty = self._forward_micro_batch(
                     micro_batch, temperature=temperature, calculate_entropy=calculate_entropy, calculate_self_certainty=calculate_self_certainty

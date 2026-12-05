@@ -33,8 +33,9 @@ def relative_l2(pairs):
 
 def tier_metrics(groups):
     metrics = {}
-    for tier in TIERS:
-        scores = groups.get(tier, [])
+    overall = [group for tier in TIERS for group in groups.get(tier, [])]
+    for tier in ("overall", *TIERS):
+        scores = overall if tier == "overall" else groups.get(tier, [])
         prefix = f"val-chess/{tier}"
         metrics[f"{prefix}/puzzles"] = len(scores)
         if scores:
