@@ -10,18 +10,20 @@ CACHE = Path("/tmp/grpo-160-cache")
 OUT = Path("/home/underfrog/pre2post-chess/figures")
 OUT.mkdir(parents=True, exist_ok=True)
 
-PRECISIONS = ["bf16", "e4m3", "nvfp4"]
+PRECISIONS = ["bf16", "e4m3", "nvfp4", "rollout-nvfp4"]
 LABELS = {
     "bf16": "E2E BF16",
     "e4m3": "E2E FP8 (E4M3 128×128)",
     "nvfp4": "E2E NVFP4 (block-16)",
+    "rollout-nvfp4": "Rollout-Only BF16→NVFP4",
 }
 COLORS = {
     "bf16": "#1f77b4",
     "e4m3": "#2ca02c",
     "nvfp4": "#d62728",
+    "rollout-nvfp4": "#ff7f0e",
 }
-MARKERS = {"bf16": "o", "e4m3": "s", "nvfp4": "^"}
+MARKERS = {"bf16": "o", "e4m3": "s", "nvfp4": "^", "rollout-nvfp4": "D"}
 LAGS = [0, 2, 4, 8, 16, 32, 64]
 TIERS = ["B1", "B2", "B3", "B4", "B5"]
 
@@ -40,8 +42,14 @@ plt.rcParams.update({
 })
 
 
+def _arm_dir(precision, lag):
+    if precision == "rollout-nvfp4":
+        return CACHE / "rollout-nvfp4" / "bf16" / f"lag-{lag}" / "seed-42"
+    return CACHE / precision / f"lag-{lag}" / "seed-42"
+
+
 def load_metrics(precision, lag):
-    path = CACHE / precision / f"lag-{lag}" / "seed-42" / "metrics.jsonl"
+    path = _arm_dir(precision, lag) / "metrics.jsonl"
     if not path.exists():
         return []
     rows = []
@@ -52,7 +60,7 @@ def load_metrics(precision, lag):
 
 
 def load_full_eval(precision, lag):
-    path = CACHE / precision / f"lag-{lag}" / "seed-42" / "full_eval.json"
+    path = _arm_dir(precision, lag) / "full_eval.json"
     if not path.exists():
         return None
     return json.loads(path.read_text())

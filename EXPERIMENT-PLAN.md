@@ -27,10 +27,10 @@ Under an **end-to-end low-precision lifecycle** (`Pretrain → SFT → RL` in th
 1. **Interaction regression**:
    $$R(p, S) = R_0 - c_q \cdot \delta_q(p) - c_s \cdot S^\gamma - c_{\text{int}} \cdot \delta_q(p) \cdot S$$
    Tests whether quantization and async lag are orthogonal ($c_{\text{int}} \approx 0$) or compound ($c_{\text{int}} > 0$), plus **Data Collapse** check across `(KL/ESS) vs. Pass@1`.
-2. **Hardware-calibrated Iso-GPU-Hours & Compute Islands Co-Design**:
-   - **Primary (RL-Phase Iso-GPU-Hours)**: Isolate RL phase cost $\text{Cost}_{\text{RL}}(p, S, t) = \frac{t \cdot c_{\text{step}}^{\text{BF16}}}{\alpha_{\text{rl}}(p) \cdot \beta_{\text{async}}(S)}$ (no apples-to-oranges transfer of Pretrain/SFT savings into RL steps), anchored to published Blackwell/H100 speedups.
-   - **Secondary (End-to-End Lifecycle Accounting)**: Report total `Pretrain + SFT + RL` GPU-hours saved at matched target Pass@1 separately.
-   - **Compute Islands Scenario (Core Automation, Nov 2026)**: Parametrize effective async lag $S$ by WAN weight-sync bandwidth (e.g., 25 Gbps cross-datacenter links). Because `NVFP4` / `FP8` shrink weight-sync payload by $4\times$ / $2\times$ vs. `BF16`, test the real-world crossover (e.g., `NVFP4 @ S=4` vs. `BF16 @ S=16` on the same WAN link).
+2. **Decoupled 3-Layer Evaluation Axes (Zero Confounding)**:
+   - **Layer 1 (Hardware-Agnostic Algorithm Axis)**: X-axis = Async Lag $S$ and RL Updates $t$ (pure empirical `Pass@1/Pass@8`, `KL k3`, `ESS`, `Logit Drift`, and interaction $c_{\text{int}}$; zero hardware assumptions).
+   - **Layer 2 (Fixed-GPU Compute Speedup Axis)**: Fix 1 specific Blackwell GPU (B200 / RTX PRO 6000 Blackwell, NVLink / no sync bottleneck) and plot `Pass@1 vs. Effective RL GPU-Hours` using measured or published $\alpha_{\text{rl}}(p)$ (isolating native FP4/FP8 compute speedup only).
+   - **Layer 3 (Fixed-GPU, Varying-Interconnect Axis — Compute Islands)**: Fix GPU + target model scale (e.g., 671B MoE) and plot `Pass@1 vs. Interconnect Bandwidth B` (10 Gbps WAN → 400 Gbps IB → NVLink) via $S(p, B) = \lceil \text{ModelBytes}(p) / (B \cdot t_{\text{step}}(p)) \rceil$ (isolating interconnect substitution only).
 
 ## Practical Implications & Hardware–Algorithm Co-Design Thesis
 1. **Same-Datacenter Long-Tail RL (Straggler Hiding)**: Even on NVLink clusters, long CoT / agentic tool-use creates 50–80% sync bubbles. E2E low-precision enables stacking FP4 compute speedups with high async lag ($S=8\text{–}32$) safely.
