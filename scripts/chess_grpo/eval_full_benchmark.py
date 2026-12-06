@@ -117,7 +117,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--gcs-output")
     parser.add_argument("--step", type=int, default=160)
-    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     if args.checkpoint.name != f"global_step_{args.step}":
