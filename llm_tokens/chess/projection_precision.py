@@ -145,6 +145,16 @@ def _quantize_cuda(value, mode, weight):
 
 
 def quantize(value, mode, *, weight):
+    if (
+        not weight and value.is_cuda and mode in ("nvfp4", "e4m3")
+        and not torch.compiler.is_compiling() and not torch.is_grad_enabled()
+        and (mode == "e4m3" or value.shape[-1] <= 4096)
+    ):
+        try:
+            from llm_tokens.chess.triton_quant import quantize_activation_triton
+            return quantize_activation_triton(value, mode)
+        except Exception as error:
+            logger.warning("Triton activation quantizer failed for %s; falling back: %s", mode, error)
     key = (mode, weight)
     if (
         value.is_cuda and mode in ("nvfp4", "e4m3", "e4m6")
@@ -181,20 +191,39 @@ def install(model, mode):
     if mode not in MODES:
         raise ValueError(mode)
 
+    # Deduplicate activation quantization across sibling projections that share
+    # the exact same input tensor (q/k/v and gate/up): 7 -> 4 quantizes/layer.
+    act_cache = [None, None, None]  # [tensor_ref, key, quantized_tensor]
+
+    def quantize_act_cached(activation):
+        if mode == "bf16":
+            return activation.to(torch.bfloat16)
+        if activation.is_inference():
+            return quantize(activation, mode, weight=False)
+        key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
+        if act_cache[0] is activation and act_cache[1] == key:
+            return act_cache[2]
+        q_act = quantize(activation, mode, weight=False)
+        act_cache[0] = activation
+        act_cache[1] = key
+        act_cache[2] = q_act
+        return q_act
+
     def forward(module, activation):
         weight = module.weight
         if torch.is_grad_enabled() or not weight.is_cuda or torch.compiler.is_compiling():
             module.__dict__.pop("_quantized_weight", None)
+            act_cache[:] = [None, None, None]
             return Projection.apply(activation, weight, mode)
         if weight.is_inference():
-            return F.linear(quantize(activation, mode, weight=False), quantize(weight, mode, weight=True))
+            return F.linear(quantize_act_cached(activation), quantize(weight, mode, weight=True))
 
         key = (weight._version, mode, weight.device, weight.dtype)
         cached = getattr(module, "_quantized_weight", None)
         if cached is None or cached[0] is not weight or cached[1] != key:
             cached = (weight, key, quantize(weight.detach(), mode, weight=True))
             module._quantized_weight = cached
-        return F.linear(quantize(activation, mode, weight=False), cached[2])
+        return F.linear(quantize_act_cached(activation), cached[2])
 
     def head(module, activation):
         return F.linear(activation.float(), module.weight)
