@@ -261,6 +261,8 @@ class CUDATurnRollout(HFRollout):
         self.use_static_cache = bool(config.get("use_static_cache", False))
         self.compile_decode = bool(config.get("compile_decode", False))
         self.compact_interval = int(config.get("compact_interval", 0))
+        self.compact_min_bucket = int(config.get("compact_min_bucket", 8))
+        self._static_caches = {}
         if self.compile_decode:
             self.use_static_cache = True
             self.module.forward = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
@@ -315,6 +317,42 @@ class CUDATurnRollout(HFRollout):
             result["rollout_log_probs"] = log_probs.cpu()
         return DataProto(batch=TensorDict(result, batch_size=len(prompts)))
 
+    @staticmethod
+    def _next_bucket(n_active: int, max_bucket: int, min_bucket: int) -> int:
+        bucket = max(1, min_bucket)
+        while bucket < n_active and bucket < max_bucket:
+            bucket *= 2
+        return min(bucket, max_bucket)
+
+    def _get_or_create_static_cache(self, batch_size: int, max_cache_len: int):
+        from transformers.cache_utils import StaticCache
+        key = (batch_size, max_cache_len)
+        cache = self._static_caches.get(key)
+        if cache is None:
+            cache = StaticCache(
+                config=self.module.config,
+                max_batch_size=batch_size,
+                max_cache_len=max_cache_len,
+                device=self.device,
+                dtype=torch.bfloat16,
+            )
+            self._static_caches[key] = cache
+        else:
+            cache.reset()
+        return cache
+
+    @staticmethod
+    def _compact_static_cache(src_cache, dst_cache, keep_indices: torch.Tensor, seq_len: int):
+        """Copy live KV rows into a smaller power-of-2 bucket StaticCache."""
+        n_live = keep_indices.numel()
+        for layer_idx in range(len(src_cache.key_cache)):
+            dst_cache.key_cache[layer_idx][:n_live, :, :seq_len, :].copy_(
+                src_cache.key_cache[layer_idx].index_select(0, keep_indices)[:, :, :seq_len, :]
+            )
+            dst_cache.value_cache[layer_idx][:n_live, :, :seq_len, :].copy_(
+                src_cache.value_cache[layer_idx].index_select(0, keep_indices)[:, :, :seq_len, :]
+            )
+
     @torch.no_grad()
     def _generate_compacted(
         self,
@@ -327,23 +365,49 @@ class CUDATurnRollout(HFRollout):
         temperature: float,
         max_tokens: int,
     ) -> DataProto:
-        """KV-cached decode with periodic active-batch compaction to drop finished long-tail rows."""
+        """KV-cached decode with power-of-2 / halving batch-size bucketing compaction.
+
+        Only compacts when active rows <= cur_bucket // 2, padding to the next power-of-2
+        bucket (down to compact_min_bucket). Composes cleanly with StaticCache + compile_decode
+        (CUDA Graphs) by bounding captured decode graphs to at most log2(B) fixed shapes.
+        """
         bs = input_ids.size(0)
+        prompt_len = input_ids.size(1)
+        max_cache_len = prompt_len + max_tokens
         device = self.device
         stop_tensor = torch.tensor(stops, device=device, dtype=input_ids.dtype)
         responses = torch.full((bs, max_tokens), pad_id, device=device, dtype=input_ids.dtype)
         lengths = torch.full((bs,), max_tokens, device=device, dtype=torch.long)
         log_probs = torch.zeros((bs, max_tokens), device=device, dtype=torch.float32) if self.collect_log_probs else None
 
+        cur_bucket = bs
         active_idx = torch.arange(bs, device=device)
-        cur_mask = attention_mask
         finished_local = torch.zeros(bs, device=device, dtype=torch.bool)
         steps_run = 0
 
+        if self.use_static_cache:
+            past_key_values = self._get_or_create_static_cache(cur_bucket, max_cache_len)
+            cur_mask = torch.zeros((cur_bucket, max_cache_len), device=device, dtype=attention_mask.dtype)
+            cur_mask[:, :prompt_len] = attention_mask
+            prefill_pos = torch.arange(prompt_len, device=device)
+        else:
+            past_key_values = None
+            cur_mask = attention_mask
+            prefill_pos = None
+
         with torch.random.fork_rng(devices=[device.index]):
             torch.cuda.set_rng_state(self.generator.get_state(), device)
-            out = self.module(input_ids=input_ids, attention_mask=cur_mask, use_cache=True)
-            past_key_values = out.past_key_values
+            if self.use_static_cache:
+                out = self.module(
+                    input_ids=input_ids,
+                    attention_mask=cur_mask[:, :prompt_len],
+                    past_key_values=past_key_values,
+                    cache_position=prefill_pos,
+                    use_cache=True,
+                )
+            else:
+                out = self.module(input_ids=input_ids, attention_mask=cur_mask, use_cache=True)
+                past_key_values = out.past_key_values
             logits = out.logits[:, -1, :]
 
             for step in range(max_tokens):
@@ -373,26 +437,64 @@ class CUDATurnRollout(HFRollout):
                 if step + 1 >= max_tokens:
                     break
 
-                # Compact out finished rows every compact_interval steps
-                if (step + 1) % self.compact_interval == 0 and finished_local.any():
-                    keep = (~finished_local).nonzero(as_tuple=True)[0]
-                    active_idx = active_idx[keep]
-                    next_tok = next_tok[keep]
-                    cur_mask = cur_mask[keep]
-                    finished_local = finished_local[keep]
-                    past_key_values.batch_select_indices(keep)
+                cur_seq_len = prompt_len + step + 1
 
-                cur_mask = torch.cat(
-                    [cur_mask, torch.ones((cur_mask.size(0), 1), device=device, dtype=cur_mask.dtype)],
-                    dim=1,
-                )
-                out = self.module(
-                    input_ids=next_tok.unsqueeze(-1),
-                    attention_mask=cur_mask,
-                    past_key_values=past_key_values,
-                    use_cache=True,
-                )
-                past_key_values = out.past_key_values
+                # Power-of-2 / halving bucket compaction: only compact when active <= cur_bucket // 2
+                if (step + 1) % self.compact_interval == 0:
+                    n_active = int((~finished_local).sum().item())
+                    new_bucket = self._next_bucket(n_active, cur_bucket, self.compact_min_bucket)
+                    if new_bucket < cur_bucket and n_active <= cur_bucket // 2:
+                        keep = (~finished_local).nonzero(as_tuple=True)[0]
+                        pad_n = new_bucket - n_active
+                        new_active_idx = torch.full((new_bucket,), -1, device=device, dtype=active_idx.dtype)
+                        new_active_idx[:n_active] = active_idx[keep]
+                        new_next_tok = torch.full((new_bucket,), pad_id, device=device, dtype=next_tok.dtype)
+                        new_next_tok[:n_active] = next_tok[keep]
+                        new_finished = torch.ones((new_bucket,), device=device, dtype=torch.bool)
+                        new_finished[:n_active] = False
+
+                        if self.use_static_cache:
+                            dst_cache = self._get_or_create_static_cache(new_bucket, max_cache_len)
+                            self._compact_static_cache(past_key_values, dst_cache, keep, cur_seq_len - 1)
+                            past_key_values = dst_cache
+                            new_mask = torch.zeros((new_bucket, max_cache_len), device=device, dtype=cur_mask.dtype)
+                            new_mask[:n_active, :cur_seq_len] = cur_mask[keep, :cur_seq_len]
+                            cur_mask = new_mask
+                        else:
+                            if pad_n > 0:
+                                keep_padded = torch.cat([keep, keep[:1].expand(pad_n)], dim=0)
+                            else:
+                                keep_padded = keep
+                            past_key_values.batch_select_indices(keep_padded)
+                            cur_mask = cur_mask[keep_padded]
+
+                        active_idx = new_active_idx
+                        next_tok = new_next_tok
+                        finished_local = new_finished
+                        cur_bucket = new_bucket
+
+                if self.use_static_cache:
+                    cur_mask[:, cur_seq_len - 1] = 1
+                    cache_pos = torch.tensor([cur_seq_len - 1], device=device, dtype=torch.long)
+                    out = self.module(
+                        input_ids=next_tok.unsqueeze(-1),
+                        attention_mask=cur_mask,
+                        past_key_values=past_key_values,
+                        cache_position=cache_pos,
+                        use_cache=True,
+                    )
+                else:
+                    cur_mask = torch.cat(
+                        [cur_mask, torch.ones((cur_mask.size(0), 1), device=device, dtype=cur_mask.dtype)],
+                        dim=1,
+                    )
+                    out = self.module(
+                        input_ids=next_tok.unsqueeze(-1),
+                        attention_mask=cur_mask,
+                        past_key_values=past_key_values,
+                        use_cache=True,
+                    )
+                    past_key_values = out.past_key_values
                 logits = out.logits[:, -1, :]
 
             self.generator.set_state(torch.cuda.get_rng_state(device))
