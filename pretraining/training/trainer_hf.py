@@ -32,7 +32,7 @@ class HFTrainer:
         ddp_kwargs = DistributedDataParallelKwargs(
             broadcast_buffers=False,
             gradient_as_bucket_view=True,
-            static_graph=True,
+            static_graph=False,
             bucket_cap_mb=64,
         )
         self.acc = Accelerator(
