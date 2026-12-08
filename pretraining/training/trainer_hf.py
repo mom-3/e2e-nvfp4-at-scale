@@ -203,7 +203,7 @@ class HFTrainer:
                 rope_scaling=None,
                 rope_theta=1000000,
                 sliding_window=None,
-                tie_word_embeddings=bool(mcfg.get("tie_word_embeddings", True)),
+                tie_word_embeddings=bool(self.mcfg.get("tie_word_embeddings", True)),
                 torch_dtype="float32" if self.forward_precision else "bfloat16",
                 use_cache=True,
                 use_sliding_window=False,
