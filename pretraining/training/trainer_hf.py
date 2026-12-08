@@ -776,6 +776,8 @@ class HFTrainer:
         metrics = {}
         if self.eval_loader is not None:
             base_model = self.acc.unwrap_model(self.model)
+            if hasattr(base_model, "_orig_mod"):
+                base_model = self.acc.unwrap_model(base_model._orig_mod)
             base_model.eval()
             total_loss, total_entropy, n = 0.0, 0.0, 0
             for i, (x, y) in enumerate(self.eval_loader):
