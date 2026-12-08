@@ -261,7 +261,8 @@ class CUDATurnRollout(HFRollout):
         self.use_static_cache = bool(config.get("use_static_cache", False))
         self.compile_decode = bool(config.get("compile_decode", False))
         self.compact_interval = int(config.get("compact_interval", 0))
-        self.compact_min_bucket = int(config.get("compact_min_bucket", 8))
+        self.compact_min_bucket = int(config.get("compact_min_bucket", 0))  # 0 => auto 3-bucket cap {B, B/2, B/4}
+        self.decode_micro_batch_size = int(config.get("decode_micro_batch_size", 128 if (self.use_static_cache or self.compile_decode) else 0))
         self._static_caches = {}
         if self.compile_decode:
             self.use_static_cache = True
@@ -283,6 +284,15 @@ class CUDATurnRollout(HFRollout):
             raise ValueError("No generation budget remains in the configured model context")
 
         self.module.eval()
+        if self.compile_decode:
+            from llm_tokens.chess.projection_precision import refresh_quantized_weights
+            refresh_quantized_weights(self.module)
+        if self.decode_micro_batch_size > 0 and len(prompts) > self.decode_micro_batch_size:
+            chunks = prompts.chunk(chunks=(len(prompts) + self.decode_micro_batch_size - 1) // self.decode_micro_batch_size)
+            return DataProto.concat([
+                self.generate_sequences(chunk, stop_token_ids=stop_token_ids, max_tokens=max_tokens, n=n)
+                for chunk in chunks
+            ])
         if self.compact_interval > 0 and max_tokens > self.compact_interval:
             return self._generate_compacted(
                 input_ids=input_ids,
@@ -440,9 +450,11 @@ class CUDATurnRollout(HFRollout):
                 cur_seq_len = prompt_len + step + 1
 
                 # Power-of-2 / halving bucket compaction: only compact when active <= cur_bucket // 2
+                # Default 3-bucket cap {B, B/2, B/4} bounds CUDA Graphs to at most 3 shapes.
                 if (step + 1) % self.compact_interval == 0:
                     n_active = int((~finished_local).sum().item())
-                    new_bucket = self._next_bucket(n_active, cur_bucket, self.compact_min_bucket)
+                    min_b = self.compact_min_bucket if self.compact_min_bucket > 0 else max(8, bs // 4)
+                    new_bucket = self._next_bucket(n_active, cur_bucket, min_b)
                     if new_bucket < cur_bucket and n_active <= cur_bucket // 2:
                         keep = (~finished_local).nonzero(as_tuple=True)[0]
                         pad_n = new_bucket - n_active

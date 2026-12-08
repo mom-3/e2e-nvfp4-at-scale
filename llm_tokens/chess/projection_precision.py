@@ -390,6 +390,10 @@ def install(model, mode, backward_mode="fp32"):
         return q_act
 
     def get_quantized_weight(module, weight):
+        buf = getattr(module, "_q_weight_buf", None)
+        if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
+            w_bf16 = getattr(module, "_weight_bf16_buf", buf)
+            return buf, w_bf16
         if weight.is_inference() or torch.compiler.is_compiling():
             w_det = weight.detach()
             with torch.no_grad():
@@ -417,6 +421,10 @@ def install(model, mode, backward_mode="fp32"):
     def get_fused_weights(owner, projs, cache_attr):
         weights = tuple(p.weight for p in projs)
         split_sizes = tuple(w.shape[0] for w in weights)
+        buf_attr = f"{cache_attr}_buf"
+        buf = getattr(owner, buf_attr, None)
+        if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
+            return buf, buf, split_sizes, weights
         if any(w.is_inference() for w in weights) or torch.compiler.is_compiling():
             q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
             return torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes, weights
@@ -525,6 +533,44 @@ def install(model, mode, backward_mode="fp32"):
         raise ValueError(f"Unexpected number of wrapped projections: {count}")
     model.get_input_embeddings().register_forward_hook(bf16_output)
     model.get_output_embeddings().forward = MethodType(head, model.get_output_embeddings())
+    model._projection_precision_mode = mode
+
+
+@torch.no_grad()
+def refresh_quantized_weights(model):
+    """Refresh persistent fixed-address quantized weight buffers in-place for CUDA Graph decode.
+
+    Call once per RL step before entering a torch.compile(mode='reduce-overhead') decode loop.
+    In-place .copy_() preserves GPU memory addresses so CUDA Graphs never recapture across steps.
+    """
+    mode = getattr(model, "_projection_precision_mode", None)
+    if mode is None:
+        return
+    from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3MLP
+    for name, module in model.named_modules():
+        leaf = name.split(".")[-1]
+        if leaf in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
+            q_w = quantize(module.weight.detach(), mode, weight=True)
+            buf = getattr(module, "_q_weight_buf", None)
+            if buf is None or buf.shape != q_w.shape or buf.device != q_w.device or buf.dtype != q_w.dtype:
+                module._q_weight_buf = q_w.clone()
+            else:
+                buf.copy_(q_w)
+    for module in model.modules():
+        if isinstance(module, Qwen3Attention):
+            qkv = torch.cat((module.q_proj._q_weight_buf, module.k_proj._q_weight_buf, module.v_proj._q_weight_buf), dim=0)
+            buf = getattr(module, "_fused_qkv_weight_buf", None)
+            if buf is None or buf.shape != qkv.shape or buf.device != qkv.device or buf.dtype != qkv.dtype:
+                module._fused_qkv_weight_buf = qkv.clone()
+            else:
+                buf.copy_(qkv)
+        elif isinstance(module, Qwen3MLP):
+            gu = torch.cat((module.gate_proj._q_weight_buf, module.up_proj._q_weight_buf), dim=0)
+            buf = getattr(module, "_fused_gate_up_weight_buf", None)
+            if buf is None or buf.shape != gu.shape or buf.device != gu.device or buf.dtype != gu.dtype:
+                module._fused_gate_up_weight_buf = gu.clone()
+            else:
+                buf.copy_(gu)
 
 
 def configure_xla():
