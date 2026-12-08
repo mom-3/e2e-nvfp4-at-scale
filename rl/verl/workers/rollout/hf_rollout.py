@@ -252,11 +252,17 @@ class XLATurnRollout(HFRollout):
 class CUDATurnRollout(HFRollout):
     """Generate chess segments with the CUDA KV cache and behavior-token log probabilities."""
 
-    def __init__(self, module, config):
+    def __init__(self, module, config, *, collect_log_probs=True):
         super().__init__(module, config)
         self.device = next(module.parameters()).device
+        self.collect_log_probs = collect_log_probs
         seed = int(config.get("seed", 42))
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
+        self.use_static_cache = bool(config.get("use_static_cache", False))
+        self.compile_decode = bool(config.get("compile_decode", False))
+        if self.compile_decode:
+            self.use_static_cache = True
+            self.module.forward = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
 
     @torch.no_grad()
     def generate_sequences(self, prompts, *, stop_token_ids, max_tokens, n):
@@ -274,24 +280,25 @@ class CUDATurnRollout(HFRollout):
             raise ValueError("No generation budget remains in the configured model context")
 
         self.module.eval()
+        gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
+        if self.use_static_cache:
+            gen_cfg_kwargs["cache_implementation"] = "static"
         with torch.random.fork_rng(devices=[self.device.index]):
             torch.cuda.set_rng_state(self.generator.get_state(), self.device)
             output = self.module.generate(
                 input_ids=input_ids, attention_mask=attention_mask,
-                generation_config=GenerationConfig(
-                    do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs,
-                ),
-                max_new_tokens=max_tokens, output_scores=True, return_dict_in_generate=True, use_cache=True,
+                generation_config=GenerationConfig(**gen_cfg_kwargs),
+                max_new_tokens=max_tokens, output_scores=self.collect_log_probs, return_dict_in_generate=True, use_cache=True,
             )
             self.generator.set_state(torch.cuda.get_rng_state(self.device))
 
         responses = output.sequences[:, input_ids.size(1):]
-        scores = torch.stack(output.scores, dim=1).float()
-        log_probs = scores.log_softmax(-1).gather(-1, responses.unsqueeze(-1)).squeeze(-1)
         stop_mask = torch.isin(responses, torch.tensor(stops, device=self.device))
         positions = torch.arange(responses.size(1), device=self.device)
         lengths = torch.where(stop_mask, positions + 1, responses.size(1)).amin(dim=1)
-        return DataProto(batch=TensorDict(
-            {"responses": responses.cpu(), "rollout_log_probs": log_probs.cpu(), "response_lengths": lengths.cpu()},
-            batch_size=len(prompts),
-        ))
+        result = {"responses": responses.cpu(), "response_lengths": lengths.cpu()}
+        if self.collect_log_probs:
+            scores = torch.stack(output.scores, dim=1).float()
+            log_probs = scores.log_softmax(-1).gather(-1, responses.unsqueeze(-1)).squeeze(-1)
+            result["rollout_log_probs"] = log_probs.cpu()
+        return DataProto(batch=TensorDict(result, batch_size=len(prompts)))

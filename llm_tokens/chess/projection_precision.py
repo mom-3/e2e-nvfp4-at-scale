@@ -149,14 +149,14 @@ def _quantize_cuda(value, mode, weight):
 def quantize(value, mode, *, weight):
     if (
         not weight and value.is_cuda and mode in ("nvfp4", "e4m3")
-        and not torch.compiler.is_compiling() and not torch.is_grad_enabled()
         and (mode == "e4m3" or value.shape[-1] <= 4096)
     ):
         try:
-            from llm_tokens.chess.triton_quant import quantize_activation_triton
-            return quantize_activation_triton(value, mode)
+            from llm_tokens.chess.triton_quant import quantize_activation_triton_op
+            return quantize_activation_triton_op(value.detach(), mode)
         except Exception as error:
-            logger.warning("Triton activation quantizer failed for %s; falling back: %s", mode, error)
+            if not torch.compiler.is_compiling():
+                logger.warning("Triton activation quantizer failed for %s; falling back: %s", mode, error)
     key = (mode, weight)
     if (
         value.is_cuda and mode in ("nvfp4", "e4m3", "e4m6")
@@ -230,23 +230,26 @@ def quantize_backward_operand(value, backward_mode, *, is_grad):
 
 class Projection(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, activation, weight, q_weight, mode, backward_mode="fp32"):
+    def forward(ctx, activation, weight, q_act, q_weight, weight_bf16, backward_mode="fp32"):
         ctx.backward_mode = backward_mode
-        ctx.save_for_backward(activation.to(torch.bfloat16), weight.to(torch.bfloat16))
-        return F.linear(quantize(activation, mode, weight=False), q_weight)
+        act_bf16 = activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
+        ctx.save_for_backward(act_bf16, weight_bf16)
+        return F.linear(q_act, q_weight)
 
     @staticmethod
     def backward(ctx, grad):
         activation, weight = ctx.saved_tensors
         bmode = ctx.backward_mode
-        flat_bf16 = grad.flatten(0, -2).to(torch.bfloat16)
+        flat_bf16 = grad.flatten(0, -2)
+        if flat_bf16.dtype != torch.bfloat16:
+            flat_bf16 = flat_bf16.to(torch.bfloat16)
         act_bf16 = activation.flatten(0, -2)
         if bmode == "fp32":
             flat = flat_bf16.float()
             grad_activation = (flat @ weight.float()).reshape(activation.shape)
             grad_weight = flat.T @ act_bf16.float()
         elif bmode == "bf16":
-            grad_activation = (flat_bf16 @ weight).float().reshape(activation.shape)
+            grad_activation = (flat_bf16 @ weight).reshape(activation.shape)
             grad_weight = (flat_bf16.T @ act_bf16).float()
         elif bmode in ("mxfp8_sr", "nvfp4_sr"):
             # Re-quantize along each GEMM's contraction axis with unbiased stochastic rounding.
@@ -258,7 +261,9 @@ class Projection(torch.autograd.Function):
             grad_weight = g_dw @ a_dw
         else:
             raise ValueError(bmode)
-        return grad_activation.to(grad.dtype), grad_weight, None, None, None
+        if grad_activation.dtype != grad.dtype:
+            grad_activation = grad_activation.to(grad.dtype)
+        return grad_activation, grad_weight, None, None, None, None
 
 
 def install(model, mode, backward_mode="fp32"):
@@ -268,18 +273,21 @@ def install(model, mode, backward_mode="fp32"):
         raise ValueError(backward_mode)
 
     # Deduplicate activation quantization across sibling projections that share
-    # the exact same input tensor (q/k/v and gate/up): 7 -> 4 quantizes/layer.
+    # the exact same input tensor (q/k/v and gate/up): 7 -> 4 quantizes/layer
+    # for both training and inference.
     act_cache = [None, None, None]  # [tensor_ref, key, quantized_tensor]
 
     def quantize_act_cached(activation):
         if mode == "bf16":
-            return activation.to(torch.bfloat16)
-        if activation.is_inference():
-            return quantize(activation, mode, weight=False)
+            return activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
+        if activation.is_inference() or torch.compiler.is_compiling():
+            with torch.no_grad():
+                return quantize(activation.detach(), mode, weight=False)
         key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
         if act_cache[0] is activation and act_cache[1] == key:
             return act_cache[2]
-        q_act = quantize(activation, mode, weight=False)
+        with torch.no_grad():
+            q_act = quantize(activation.detach(), mode, weight=False)
         act_cache[0] = activation
         act_cache[1] = key
         act_cache[2] = q_act
@@ -287,21 +295,29 @@ def install(model, mode, backward_mode="fp32"):
 
     def get_quantized_weight(module, weight):
         if weight.is_inference() or torch.compiler.is_compiling():
-            return quantize(weight.detach(), mode, weight=True)
+            w_det = weight.detach()
+            with torch.no_grad():
+                q_w = quantize(w_det, mode, weight=True)
+            w_bf16 = w_det if w_det.dtype == torch.bfloat16 else w_det.to(torch.bfloat16)
+            return q_w, w_bf16
         key = (weight._version, mode, weight.device, weight.dtype)
         cached = getattr(module, "_quantized_weight", None)
         if cached is None or cached[0] is not weight or cached[1] != key:
-            cached = (weight, key, quantize(weight.detach(), mode, weight=True))
+            w_det = weight.detach()
+            with torch.no_grad():
+                q_w = quantize(w_det, mode, weight=True)
+            w_bf16 = w_det if w_det.dtype == torch.bfloat16 else w_det.to(torch.bfloat16)
+            cached = (weight, key, q_w, w_bf16)
             module._quantized_weight = cached
-        return cached[2]
+        return cached[2], cached[3]
 
     def forward(module, activation):
         weight = module.weight
+        q_act = quantize_act_cached(activation)
+        q_weight, weight_bf16 = get_quantized_weight(module, weight)
         if torch.is_grad_enabled() or not weight.is_cuda or torch.compiler.is_compiling():
-            act_cache[:] = [None, None, None]
-            q_weight = get_quantized_weight(module, weight)
-            return Projection.apply(activation, weight, q_weight, mode, backward_mode)
-        return F.linear(quantize_act_cached(activation), get_quantized_weight(module, weight))
+            return Projection.apply(activation, weight, q_act, q_weight, weight_bf16, backward_mode)
+        return F.linear(q_act, q_weight)
 
     def head(module, activation):
         return F.linear(activation.float(), module.weight)

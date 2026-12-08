@@ -144,3 +144,13 @@ def quantize_activation_triton(value: torch.Tensor, mode: str) -> torch.Tensor:
         return out.reshape(orig_shape)
 
     raise ValueError(f"Unsupported Triton activation quantization mode: {mode}")
+
+
+@torch.library.custom_op("chess_precision::quantize_activation_triton", mutates_args=(), device_types="cuda")
+def quantize_activation_triton_op(value: torch.Tensor, mode: str) -> torch.Tensor:
+    return quantize_activation_triton(value, mode)
+
+
+@quantize_activation_triton_op.register_fake
+def _quantize_activation_triton_fake(value: torch.Tensor, mode: str) -> torch.Tensor:
+    return torch.empty_like(value, dtype=torch.bfloat16)

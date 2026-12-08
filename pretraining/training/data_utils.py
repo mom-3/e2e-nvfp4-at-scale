@@ -19,16 +19,16 @@ def _is_tokenized_file(file_path: Path) -> bool:
     return file_path.suffix == '.npy'
 
 
-def _load_tokens_from_file(file_path: Path, tokenizer=None, max_tokens: int = None) -> list[int]:
+def _load_tokens_from_file(file_path: Path, tokenizer=None, max_tokens: int = None) -> torch.Tensor:
     """Load tokens from either text file (with tokenizer) or pre-tokenized .npy file."""
     file_path = Path(file_path)
     
     if _is_tokenized_file(file_path):
-        # Load pre-tokenized numpy array
+        # Load pre-tokenized numpy array directly into a int64 torch tensor (zero Python list overhead)
         token_array = np.load(file_path)
         if max_tokens is not None and max_tokens > 0:
             token_array = token_array[:max_tokens]
-        return token_array.tolist()
+        return torch.from_numpy(np.ascontiguousarray(token_array, dtype=np.int64))
     else:
         # Load and tokenize text file
         if tokenizer is None:
@@ -42,7 +42,7 @@ def _load_tokens_from_file(file_path: Path, tokenizer=None, max_tokens: int = No
                 ids.extend(tokenizer.encode(line))
                 if max_tokens is not None and max_tokens > 0 and len(ids) >= max_tokens:
                     break
-        return ids[:max_tokens] if (max_tokens and max_tokens > 0) else ids
+        return torch.tensor(ids[:max_tokens] if (max_tokens and max_tokens > 0) else ids, dtype=torch.long)
 
 
 class PackedTextDataset(Dataset):
@@ -56,15 +56,14 @@ class PackedTextDataset(Dataset):
             seq_len: Sequence length for training
         """
         self.seq_len = seq_len
-        ids: list[int] = []
+        chunks: list[torch.Tensor] = []
         
         for p in txt_files:
-            file_ids = _load_tokens_from_file(Path(p), tokenizer=tokenizer)
-            ids.extend(file_ids)
+            chunks.append(_load_tokens_from_file(Path(p), tokenizer=tokenizer))
             
-        if len(ids) < seq_len + 1:
+        self.ids = torch.cat(chunks, dim=0) if chunks else torch.empty(0, dtype=torch.long)
+        if len(self.ids) < seq_len + 1:
             raise ValueError("Not enough tokens to form a single sequence.")
-        self.ids = torch.tensor(ids, dtype=torch.long)
         self.nseq = (len(self.ids) - 1) // seq_len
 
     def __len__(self): 
@@ -152,10 +151,8 @@ class ShardedPackedTextDataset(Dataset):
         p = self.txt_files[shard_idx]
         print(f"[dataset] Loading shard: {p.name}")
 
-        # Use helper function to load tokens (works for both .txt and .npy)
-        ids = _load_tokens_from_file(p, tokenizer=self.tok, max_tokens=self.cache_size)
-
-        self._ids = torch.tensor(ids, dtype=torch.long)
+        # Use helper function to load tokens directly as an int64 tensor
+        self._ids = _load_tokens_from_file(p, tokenizer=self.tok, max_tokens=self.cache_size)
         self.nseq = max(1, (len(self._ids) - 1) // self.seq_len)
         # cap to nominal steps-per-shard so __len__ contract holds
         self.nseq = min(self.nseq, self.steps_per_shard)
