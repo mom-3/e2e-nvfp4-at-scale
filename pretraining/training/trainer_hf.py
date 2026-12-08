@@ -242,18 +242,8 @@ class HFTrainer:
                 backward_mode=self.backward_precision,
             )
 
-        # Optional: Compile model for additional speedup (PyTorch 2.0+)
-        if self.tcfg.get("compile_model", False):
-            compile_mode = self.tcfg.get("compile_mode", "reduce-overhead")
-            self.acc.print(f"[optimization] Compiling model with mode={compile_mode}")
-            try:
-                if hasattr(torch, 'compile'):
-                    self.model = torch.compile(self.model, mode=compile_mode)
-                    self.acc.print("[optimization] Model compiled successfully (first iteration will be slower)")
-                else:
-                    self.acc.print("[warn] torch.compile not available, skipping compilation")
-            except Exception as e:
-                self.acc.print(f"[warn] Model compilation failed: {e}")
+        # (torch.compile is applied after acc.prepare + acc.load_state so resuming from
+        # uncompiled checkpoints works cleanly and DDPOptimizer can overlap AllReduce.)
         
         print("="*50)
         print("Model: ", self.model)
@@ -377,6 +367,19 @@ class HFTrainer:
             self.acc.load_state(self.resume_path)
             self._load_training_state(self.resume_path)
             self.acc.print(f"[train] resumed from {self.resume_path} at step {self.current_step}, epoch {self.current_epoch}")
+
+        # Optional: Compile model after acc.prepare + load_state (DDPOptimizer + clean resume)
+        if self.tcfg.get("compile_model", False):
+            compile_mode = self.tcfg.get("compile_mode", "default")
+            self.acc.print(f"[optimization] Compiling model with mode={compile_mode}")
+            try:
+                if hasattr(torch, 'compile'):
+                    self.model = torch.compile(self.model, mode=compile_mode)
+                    self.acc.print("[optimization] Model compiled successfully (first iteration will be slower)")
+                else:
+                    self.acc.print("[warn] torch.compile not available, skipping compilation")
+            except Exception as e:
+                self.acc.print(f"[warn] Model compilation failed: {e}")
 
         # MFU tracking state
         self._last_log_time = time.time()
