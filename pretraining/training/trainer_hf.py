@@ -12,7 +12,7 @@ from .data_utils import create_dataloader
 from transformers import AutoModelForCausalLM, AutoConfig
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
 from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
-from llm_tokens.chess.xla_ops import expose_checkpoint_datasets
+from llm_tokens.chess.xla_ops import expose_checkpoint_datasets, restore_tied_embeddings
 from .optim_sched import build_optimizer, build_scheduler
 import torch
 from evaluation.example_evaluator import HumanGamesEvaluator, PuzzlesEvaluator, RandomGamesEvaluator
@@ -22,6 +22,7 @@ class HFTrainer:
         self.cfg = cfg
         self.run_cfg_path = run_config_path
         self.forward_precision = cfg.training.get("forward_precision")
+        self.backward_precision = cfg.training.get("backward_precision") or os.environ.get("CHESS_BACKWARD_PRECISION") or "fp32"
         self._hf_upload_thread = None   # track background upload thread
         self._hf_repo_cleared = False   # clear repo once per training run
         backend = self._logging_cfg().get("backend", "wandb")
@@ -202,7 +203,7 @@ class HFTrainer:
                 rope_scaling=None,
                 rope_theta=1000000,
                 sliding_window=None,
-                tie_word_embeddings=True,
+                tie_word_embeddings=bool(mcfg.get("tie_word_embeddings", True)),
                 torch_dtype="float32" if self.forward_precision else "bfloat16",
                 use_cache=True,
                 use_sliding_window=False,
@@ -227,7 +228,12 @@ class HFTrainer:
             self._load_pretrained_weights(self.tcfg.pretrained_weights)
         
         if self.forward_precision:
-            prepare_training_model(self.model, self.forward_precision, self.tcfg.optimizer.name)
+            prepare_training_model(
+                self.model,
+                self.forward_precision,
+                self.tcfg.optimizer.name,
+                backward_mode=self.backward_precision,
+            )
 
         # Optional: Compile model for additional speedup (PyTorch 2.0+)
         if self.tcfg.get("compile_model", False):
@@ -307,6 +313,8 @@ class HFTrainer:
 
         if self.acc.device.type == "xla":
             expose_checkpoint_datasets(self.train_loader, self.eval_loader)
+            if self.forward_precision:
+                restore_tied_embeddings(self.acc.unwrap_model(self.model))
         self.acc.print(f"[accelerate] Using device: {self.acc.device}")
         self.acc.print(f"[train] pre-prepare loader len={steps_per_epoch}, "
                        f"post-prepare loader len={len(self.train_loader)}, "

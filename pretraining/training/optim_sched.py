@@ -151,6 +151,21 @@ def build_scheduler(
             return eta_min_ratio + (1.0 - eta_min_ratio) * 0.5 * (1.0 + math.cos(math.pi * x))
         return LambdaLR(optimizer, _warmup_lambda(warmup_steps, after), last_epoch=last_epoch)
 
+    if name == "wsd":
+        # Warmup-Stable-Decay: linear warmup -> constant peak -> optional linear decay.
+        # Set decay_steps=0 and decay_ratio=0.0 for a pure warmup+stable mainline to fork from.
+        base_lr = optimizer.param_groups[0]['lr']
+        eta_min_ratio = eta_min / base_lr if base_lr > 0 else 0.0
+        decay_ratio = float(cfg.get("decay_ratio", 0.0))
+        d_steps = decay_steps if decay_steps > 0 else int(T * decay_ratio)
+        stable_steps = max(0, T - warmup_steps - d_steps)
+        def after(step: int) -> float:
+            if d_steps <= 0 or step < stable_steps:
+                return 1.0
+            progress = min(step - stable_steps, d_steps) / float(d_steps)
+            return max(eta_min_ratio, 1.0 - progress * (1.0 - eta_min_ratio))
+        return LambdaLR(optimizer, _warmup_lambda(warmup_steps, after), last_epoch=last_epoch)
+
     if name == "step":
         # step every `decay_steps` by factor gamma, with optional warmup
         if decay_steps <= 0:
