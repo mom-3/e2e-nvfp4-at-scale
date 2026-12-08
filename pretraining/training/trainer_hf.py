@@ -7,7 +7,7 @@ from tqdm import tqdm
 repo_root = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
 
-from accelerate import Accelerator
+from accelerate import Accelerator, DistributedDataParallelKwargs
 from .data_utils import create_dataloader
 from transformers import AutoModelForCausalLM, AutoConfig
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
@@ -29,10 +29,17 @@ class HFTrainer:
         # Enable mixed precision training for better GPU utilization
         mixed_precision = cfg.training.get("mixed_precision", "no")  # bf16, fp16, or no
         gradient_accumulation_steps = cfg.training.get("gradient_accumulation_steps", 1)
+        ddp_kwargs = DistributedDataParallelKwargs(
+            broadcast_buffers=False,
+            gradient_as_bucket_view=True,
+            static_graph=True,
+            bucket_cap_mb=64,
+        )
         self.acc = Accelerator(
             log_with=("wandb" if backend == "wandb" else backend),
             mixed_precision="no" if self.forward_precision else (mixed_precision if mixed_precision != "no" else None),
-            gradient_accumulation_steps=gradient_accumulation_steps
+            gradient_accumulation_steps=gradient_accumulation_steps,
+            kwargs_handlers=[ddp_kwargs],
         )
         if self.forward_precision and self.acc.device.type == "xla":
             configure_xla()
