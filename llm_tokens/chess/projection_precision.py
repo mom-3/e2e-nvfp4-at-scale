@@ -266,6 +266,102 @@ class Projection(torch.autograd.Function):
         return grad_activation, grad_weight, None, None, None, None
 
 
+class FusedMultiProjection(torch.autograd.Function):
+    """Fused QKV or Gate+Up projection using a single GEMM with per-projection weight scales."""
+
+    @staticmethod
+    def forward(ctx, activation, q_act, q_weight_cat, weight_bf16_cat, split_sizes, backward_mode, *weights):
+        ctx.backward_mode = backward_mode
+        ctx.split_sizes = split_sizes
+        act_bf16 = activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
+        ctx.save_for_backward(act_bf16, weight_bf16_cat)
+        out_cat = F.linear(q_act, q_weight_cat)
+        return out_cat.split(split_sizes, dim=-1)
+
+    @staticmethod
+    def backward(ctx, *grads):
+        activation, weight_cat = ctx.saved_tensors
+        bmode = ctx.backward_mode
+        split_sizes = ctx.split_sizes
+        grad_dtype = grads[0].dtype
+        flat_grads = [
+            g.flatten(0, -2) if g.dtype == torch.bfloat16 else g.flatten(0, -2).to(torch.bfloat16)
+            for g in grads
+        ]
+        flat_bf16 = torch.cat(flat_grads, dim=-1)
+        act_bf16 = activation.flatten(0, -2)
+        if bmode == "fp32":
+            flat = flat_bf16.float()
+            grad_activation = (flat @ weight_cat.float()).reshape(activation.shape)
+            grad_weight_cat = flat.T @ act_bf16.float()
+        elif bmode == "bf16":
+            grad_activation = (flat_bf16 @ weight_cat).reshape(activation.shape)
+            grad_weight_cat = (flat_bf16.T @ act_bf16).float()
+        elif bmode in ("mxfp8_sr", "nvfp4_sr"):
+            g_dx = quantize_backward_operand(flat_bf16, bmode, is_grad=True)
+            w_dx = quantize_backward_operand(weight_cat.T, bmode, is_grad=False).T
+            grad_activation = (g_dx @ w_dx).reshape(activation.shape)
+            g_dw = quantize_backward_operand(flat_bf16.T, bmode, is_grad=True)
+            a_dw = quantize_backward_operand(act_bf16.T, bmode, is_grad=False).T
+            grad_weight_cat = g_dw @ a_dw
+        else:
+            raise ValueError(bmode)
+        if grad_activation.dtype != grad_dtype:
+            grad_activation = grad_activation.to(grad_dtype)
+        grad_weights = grad_weight_cat.split(split_sizes, dim=0)
+        return (grad_activation, None, None, None, None, None, *grad_weights)
+
+
+class FusedSwiGLUNVFP4(torch.autograd.Function):
+    """Fused SwiGLU + NVFP4 quantization forward with exact BF16/FP32 SwiGLU backward."""
+
+    @staticmethod
+    def forward(ctx, gate, up):
+        from llm_tokens.chess.triton_quant import swiglu_nvfp4_triton_op
+        act_bf16, q_act = swiglu_nvfp4_triton_op(gate.detach(), up.detach())
+        ctx.save_for_backward(gate, up)
+        ctx.mark_non_differentiable(q_act)
+        return act_bf16, q_act
+
+    @staticmethod
+    def backward(ctx, grad_act, _grad_q):
+        gate, up = ctx.saved_tensors
+        g = gate.float()
+        u = up.float()
+        ga = grad_act.float()
+        s = torch.sigmoid(g)
+        silu_g = g * s
+        grad_up = (ga * silu_g).to(up.dtype)
+        grad_gate = (ga * u * s * (1.0 + g * (1.0 - s))).to(gate.dtype)
+        return grad_gate, grad_up
+
+
+class FusedRMSNormNVFP4(torch.autograd.Function):
+    """Fused Qwen3RMSNorm + NVFP4 quantization forward with exact RMSNorm backward."""
+
+    @staticmethod
+    def forward(ctx, x, weight, eps):
+        from llm_tokens.chess.triton_quant import rmsnorm_nvfp4_triton_op
+        y_bf16, q_y = rmsnorm_nvfp4_triton_op(x.detach(), weight.detach(), float(eps))
+        ctx.eps = float(eps)
+        ctx.save_for_backward(x, weight)
+        ctx.mark_non_differentiable(q_y)
+        return y_bf16, q_y
+
+    @staticmethod
+    def backward(ctx, grad_y, _grad_q):
+        x, weight = ctx.saved_tensors
+        x_f = x.float()
+        w_f = weight.float()
+        gy_f = grad_y.float()
+        inv_rms = torch.rsqrt(x_f.pow(2).mean(-1, keepdim=True) + ctx.eps)
+        x_norm = x_f * inv_rms
+        grad_w = (gy_f * x_norm).sum(dim=tuple(range(x_f.ndim - 1))).to(weight.dtype)
+        gy_w = gy_f * w_f
+        grad_x = (inv_rms * (gy_w - x_norm * (gy_w * x_norm).mean(-1, keepdim=True))).to(x.dtype)
+        return grad_x, grad_w, None
+
+
 def install(model, mode, backward_mode="fp32"):
     if mode not in MODES:
         raise ValueError(mode)
@@ -311,6 +407,36 @@ def install(model, mode, backward_mode="fp32"):
             module._quantized_weight = cached
         return cached[2], cached[3]
 
+    def cache_q_act(activation, q_act):
+        if not activation.is_inference() and not torch.compiler.is_compiling():
+            key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
+            act_cache[0] = activation
+            act_cache[1] = key
+            act_cache[2] = q_act
+
+    def get_fused_weights(owner, projs, cache_attr):
+        weights = tuple(p.weight for p in projs)
+        split_sizes = tuple(w.shape[0] for w in weights)
+        if any(w.is_inference() for w in weights) or torch.compiler.is_compiling():
+            q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
+            return torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes, weights
+        key = tuple((w._version, mode, w.device, w.dtype) for w in weights)
+        cached = getattr(owner, cache_attr, None)
+        if cached is None or cached[0] != weights or cached[1] != key:
+            q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
+            cached = (weights, key, torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes)
+            setattr(owner, cache_attr, cached)
+        return cached[2], cached[3], cached[4], weights
+
+    def fused_multi_linear(owner, projs, activation, cache_attr):
+        q_act = quantize_act_cached(activation)
+        q_w_cat, w_bf16_cat, split_sizes, weights = get_fused_weights(owner, projs, cache_attr)
+        if torch.is_grad_enabled() or not weights[0].is_cuda or torch.compiler.is_compiling():
+            return FusedMultiProjection.apply(
+                activation, q_act, q_w_cat, w_bf16_cat, split_sizes, backward_mode, *weights
+            )
+        return F.linear(q_act, q_w_cat).split(split_sizes, dim=-1)
+
     def forward(module, activation):
         weight = module.weight
         q_act = quantize_act_cached(activation)
@@ -325,17 +451,76 @@ def install(model, mode, backward_mode="fp32"):
     def bf16_output(module, args, output):
         return output.to(torch.bfloat16)
 
+    def make_fused_rmsnorm_forward(orig_forward):
+        def rmsnorm_forward(module, hidden_states):
+            if (
+                mode == "nvfp4" and hidden_states.is_cuda
+                and hidden_states.shape[-1] <= 4096 and hidden_states.shape[-1] % 16 == 0
+                and not torch.compiler.is_compiling()
+            ):
+                y_bf16, q_y = FusedRMSNormNVFP4.apply(hidden_states, module.weight, module.variance_epsilon)
+                cache_q_act(y_bf16, q_y)
+                return y_bf16
+            return orig_forward(hidden_states)
+        return rmsnorm_forward
+
+    def make_fused_mlp_forward(mlp):
+        def mlp_forward(module, x):
+            gate, up = fused_multi_linear(module, (module.gate_proj, module.up_proj), x, "_fused_gate_up_weight")
+            if (
+                mode == "nvfp4" and gate.is_cuda
+                and gate.shape[-1] <= 4096 and gate.shape[-1] % 16 == 0
+                and not torch.compiler.is_compiling()
+            ):
+                act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
+                cache_q_act(act_bf16, q_act)
+                return module.down_proj(act_bf16)
+            return module.down_proj(module.act_fn(gate) * up)
+        return mlp_forward
+
+    def install_fused_qkv(attn):
+        projs = (attn.q_proj, attn.k_proj, attn.v_proj)
+
+        def q_forward(module, hidden_states):
+            q_out, k_out, v_out = fused_multi_linear(attn, projs, hidden_states, "_fused_qkv_weight")
+            attn._fused_kv_cache = (hidden_states, k_out, v_out)
+            return q_out
+
+        def k_forward(module, hidden_states):
+            cached = getattr(attn, "_fused_kv_cache", None)
+            if cached is not None and cached[0] is hidden_states:
+                return cached[1]
+            return forward(module, hidden_states)
+
+        def v_forward(module, hidden_states):
+            cached = getattr(attn, "_fused_kv_cache", None)
+            if cached is not None and cached[0] is hidden_states:
+                attn._fused_kv_cache = None
+                return cached[2]
+            return forward(module, hidden_states)
+
+        attn.q_proj.forward = MethodType(q_forward, attn.q_proj)
+        attn.k_proj.forward = MethodType(k_forward, attn.k_proj)
+        attn.v_proj.forward = MethodType(v_forward, attn.v_proj)
+
     from types import MethodType
-    from transformers.models.qwen3.modeling_qwen3 import Qwen3RMSNorm
+    from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3MLP, Qwen3RMSNorm
     count = 0
     for name, module in model.named_modules():
-        if name.split(".")[-1] in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
+        leaf = name.split(".")[-1]
+        if leaf in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
             if not isinstance(module, torch.nn.Linear) or module.bias is not None:
                 raise TypeError(name)
             module.forward = MethodType(forward, module)
             count += 1
         if isinstance(module, Qwen3RMSNorm):
+            if leaf in ("input_layernorm", "post_attention_layernorm"):
+                module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
             module.register_forward_hook(bf16_output)
+        if isinstance(module, Qwen3MLP):
+            module.forward = MethodType(make_fused_mlp_forward(module), module)
+        if isinstance(module, Qwen3Attention):
+            install_fused_qkv(module)
     if count != 7 * model.config.num_hidden_layers:
         raise ValueError(f"Unexpected number of wrapped projections: {count}")
     model.get_input_embeddings().register_forward_hook(bf16_output)

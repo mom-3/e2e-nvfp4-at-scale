@@ -154,3 +154,165 @@ def quantize_activation_triton_op(value: torch.Tensor, mode: str) -> torch.Tenso
 @quantize_activation_triton_op.register_fake
 def _quantize_activation_triton_fake(value: torch.Tensor, mode: str) -> torch.Tensor:
     return torch.empty_like(value, dtype=torch.bfloat16)
+
+
+@triton.jit
+def _nvfp4_quant_tile(x_f32, FLT_MIN: tl.constexpr):
+    """Bit-exact NVFP4 quantization on a 2D [NUM_BLOCKS, 16] FP32 register tile."""
+    row_amax = tl.max(tl.max(tl.abs(x_f32), axis=1), axis=0)
+    flt_min = tl.full((), FLT_MIN, tl.float32)
+    inv_2688 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 2688.0, tl.float32))
+    outer = tl.maximum(row_amax * inv_2688, flt_min)
+    target = tl.div_rn(x_f32, outer)
+
+    blk_amax = tl.max(tl.abs(target), axis=1)
+    inv_6 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 6.0, tl.float32))
+    blk_scale = _e4m3_round(blk_amax * inv_6)[:, None]
+    denom = tl.where(blk_scale == 0.0, 1.0, blk_scale)
+    norm = tl.div_rn(target, denom)
+    mag = tl.abs(norm)
+
+    rounded = tl.where(mag > 0.25, 0.5, 0.0)
+    rounded = tl.where(mag >= 0.75, 1.0, rounded)
+    rounded = tl.where(mag > 1.25, 1.5, rounded)
+    rounded = tl.where(mag >= 1.75, 2.0, rounded)
+    rounded = tl.where(mag > 2.5, 3.0, rounded)
+    rounded = tl.where(mag >= 3.5, 4.0, rounded)
+    rounded = tl.where(mag > 5.0, 6.0, rounded)
+
+    signed = libdevice.copysign(rounded, norm)
+    signed = tl.where(norm == 0.0, norm, signed)
+    return ((signed * blk_scale) * outer).to(tl.bfloat16)
+
+
+@triton.jit
+def _swiglu_nvfp4_kernel(
+    gate_ptr,
+    up_ptr,
+    act_out_ptr,
+    q_out_ptr,
+    K,
+    stride_gm,
+    stride_um,
+    stride_am,
+    stride_qm,
+    NUM_BLOCKS: tl.constexpr,
+    FLT_MIN: tl.constexpr,
+):
+    """Fused SwiGLU (silu(gate) * up) + bit-exact NVFP4 quantization in one pass."""
+    row = tl.program_id(0)
+    b_offs = tl.arange(0, NUM_BLOCKS)
+    e_offs = tl.arange(0, 16)
+    col_offs = b_offs[:, None] * 16 + e_offs[None, :]
+    mask = col_offs < K
+
+    g = tl.load(gate_ptr + row * stride_gm + col_offs, mask=mask, other=0.0).to(tl.float32)
+    u = tl.load(up_ptr + row * stride_um + col_offs, mask=mask, other=0.0).to(tl.float32)
+
+    # silu(g) * u in FP32, cast to BF16 to match eager SwiGLU output dtype
+    silu_g = g * tl.sigmoid(g)
+    act_bf16 = (silu_g * u).to(tl.bfloat16)
+    tl.store(act_out_ptr + row * stride_am + col_offs, act_bf16, mask=mask)
+
+    # Quantize the exact BF16 activation in-register (zero extra HBM read)
+    q_bf16 = _nvfp4_quant_tile(act_bf16.to(tl.float32), FLT_MIN=FLT_MIN)
+    tl.store(q_out_ptr + row * stride_qm + col_offs, q_bf16, mask=mask)
+
+
+@triton.jit
+def _rmsnorm_nvfp4_kernel(
+    x_ptr,
+    w_ptr,
+    y_out_ptr,
+    q_out_ptr,
+    K,
+    eps,
+    stride_xm,
+    stride_ym,
+    stride_qm,
+    NUM_BLOCKS: tl.constexpr,
+    FLT_MIN: tl.constexpr,
+):
+    """Fused Qwen3 RMSNorm + bit-exact NVFP4 quantization in one pass."""
+    row = tl.program_id(0)
+    b_offs = tl.arange(0, NUM_BLOCKS)
+    e_offs = tl.arange(0, 16)
+    col_offs = b_offs[:, None] * 16 + e_offs[None, :]
+    mask = col_offs < K
+
+    x = tl.load(x_ptr + row * stride_xm + col_offs, mask=mask, other=0.0).to(tl.float32)
+    w = tl.load(w_ptr + col_offs, mask=mask, other=0.0).to(tl.float32)
+
+    # Per-token RMSNorm in FP32 matching Qwen3RMSNorm
+    sq_sum = tl.sum(tl.sum(x * x, axis=1), axis=0)
+    inv_rms = libdevice.rsqrt(sq_sum / K + eps)
+    y_bf16 = (x * inv_rms * w).to(tl.bfloat16)
+    tl.store(y_out_ptr + row * stride_ym + col_offs, y_bf16, mask=mask)
+
+    # Quantize the exact BF16 normalized output in-register (zero extra HBM read)
+    q_bf16 = _nvfp4_quant_tile(y_bf16.to(tl.float32), FLT_MIN=FLT_MIN)
+    tl.store(q_out_ptr + row * stride_qm + col_offs, q_bf16, mask=mask)
+
+
+def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Fused SwiGLU + NVFP4 quantization returning (act_bf16, q_act_bf16)."""
+    orig_shape = gate.shape
+    g = gate.reshape(-1, orig_shape[-1]).contiguous()
+    u = up.reshape(-1, orig_shape[-1]).contiguous()
+    M, K = g.shape
+    if K % 16 != 0:
+        raise ValueError("NVFP4 projection K must be divisible by 16")
+    act_out = torch.empty((M, K), device=g.device, dtype=torch.bfloat16)
+    q_out = torch.empty((M, K), device=g.device, dtype=torch.bfloat16)
+    if M == 0:
+        return act_out.reshape(orig_shape), q_out.reshape(orig_shape)
+    num_blocks = triton.next_power_of_2(K // 16)
+    _swiglu_nvfp4_kernel[(M,)](
+        g, u, act_out, q_out, K,
+        g.stride(0), u.stride(0), act_out.stride(0), q_out.stride(0),
+        NUM_BLOCKS=num_blocks, FLT_MIN=_FLT_MIN,
+        num_warps=4 if num_blocks <= 64 else 8,
+    )
+    return act_out.reshape(orig_shape), q_out.reshape(orig_shape)
+
+
+def rmsnorm_nvfp4_triton(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """Fused RMSNorm + NVFP4 quantization returning (y_bf16, q_y_bf16)."""
+    orig_shape = x.shape
+    x_2d = x.reshape(-1, orig_shape[-1]).contiguous()
+    w = weight.contiguous()
+    M, K = x_2d.shape
+    if K % 16 != 0:
+        raise ValueError("NVFP4 projection K must be divisible by 16")
+    y_out = torch.empty((M, K), device=x_2d.device, dtype=torch.bfloat16)
+    q_out = torch.empty((M, K), device=x_2d.device, dtype=torch.bfloat16)
+    if M == 0:
+        return y_out.reshape(orig_shape), q_out.reshape(orig_shape)
+    num_blocks = triton.next_power_of_2(K // 16)
+    _rmsnorm_nvfp4_kernel[(M,)](
+        x_2d, w, y_out, q_out, K, float(eps),
+        x_2d.stride(0), y_out.stride(0), q_out.stride(0),
+        NUM_BLOCKS=num_blocks, FLT_MIN=_FLT_MIN,
+        num_warps=4 if num_blocks <= 64 else 8,
+    )
+    return y_out.reshape(orig_shape), q_out.reshape(orig_shape)
+
+
+@torch.library.custom_op("chess_precision::swiglu_nvfp4_triton", mutates_args=(), device_types="cuda")
+def swiglu_nvfp4_triton_op(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return swiglu_nvfp4_triton(gate, up)
+
+
+@swiglu_nvfp4_triton_op.register_fake
+def _swiglu_nvfp4_triton_fake(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return torch.empty_like(gate, dtype=torch.bfloat16), torch.empty_like(gate, dtype=torch.bfloat16)
+
+
+@torch.library.custom_op("chess_precision::rmsnorm_nvfp4_triton", mutates_args=(), device_types="cuda")
+def rmsnorm_nvfp4_triton_op(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+    return rmsnorm_nvfp4_triton(x, weight, eps)
+
+
+@rmsnorm_nvfp4_triton_op.register_fake
+def _rmsnorm_nvfp4_triton_fake(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+    return torch.empty_like(x, dtype=torch.bfloat16), torch.empty_like(x, dtype=torch.bfloat16)

@@ -260,6 +260,7 @@ class CUDATurnRollout(HFRollout):
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
         self.use_static_cache = bool(config.get("use_static_cache", False))
         self.compile_decode = bool(config.get("compile_decode", False))
+        self.compact_interval = int(config.get("compact_interval", 0))
         if self.compile_decode:
             self.use_static_cache = True
             self.module.forward = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
@@ -280,6 +281,17 @@ class CUDATurnRollout(HFRollout):
             raise ValueError("No generation budget remains in the configured model context")
 
         self.module.eval()
+        if self.compact_interval > 0 and max_tokens > self.compact_interval:
+            return self._generate_compacted(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                pad_id=pad_id,
+                stops=stops,
+                do_sample=do_sample,
+                temperature=float(sampling.temperature) if do_sample else 1.0,
+                max_tokens=max_tokens,
+            )
+
         gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
         if self.use_static_cache:
             gen_cfg_kwargs["cache_implementation"] = "static"
@@ -302,3 +314,92 @@ class CUDATurnRollout(HFRollout):
             log_probs = scores.log_softmax(-1).gather(-1, responses.unsqueeze(-1)).squeeze(-1)
             result["rollout_log_probs"] = log_probs.cpu()
         return DataProto(batch=TensorDict(result, batch_size=len(prompts)))
+
+    @torch.no_grad()
+    def _generate_compacted(
+        self,
+        *,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+        pad_id: int,
+        stops: list[int],
+        do_sample: bool,
+        temperature: float,
+        max_tokens: int,
+    ) -> DataProto:
+        """KV-cached decode with periodic active-batch compaction to drop finished long-tail rows."""
+        bs = input_ids.size(0)
+        device = self.device
+        stop_tensor = torch.tensor(stops, device=device, dtype=input_ids.dtype)
+        responses = torch.full((bs, max_tokens), pad_id, device=device, dtype=input_ids.dtype)
+        lengths = torch.full((bs,), max_tokens, device=device, dtype=torch.long)
+        log_probs = torch.zeros((bs, max_tokens), device=device, dtype=torch.float32) if self.collect_log_probs else None
+
+        active_idx = torch.arange(bs, device=device)
+        cur_mask = attention_mask
+        finished_local = torch.zeros(bs, device=device, dtype=torch.bool)
+        steps_run = 0
+
+        with torch.random.fork_rng(devices=[device.index]):
+            torch.cuda.set_rng_state(self.generator.get_state(), device)
+            out = self.module(input_ids=input_ids, attention_mask=cur_mask, use_cache=True)
+            past_key_values = out.past_key_values
+            logits = out.logits[:, -1, :]
+
+            for step in range(max_tokens):
+                steps_run = step + 1
+                scaled = logits.float() / temperature if do_sample else logits.float()
+                lp = scaled.log_softmax(-1)
+                if do_sample:
+                    next_tok = torch.multinomial(lp.exp(), 1).squeeze(-1)
+                else:
+                    next_tok = lp.argmax(-1)
+
+                still_live = ~finished_local
+                live_global = active_idx[still_live]
+                live_tok = next_tok[still_live]
+                responses[live_global, step] = live_tok
+                if log_probs is not None:
+                    chosen_lp = lp[still_live].gather(-1, live_tok.unsqueeze(-1)).squeeze(-1)
+                    log_probs[live_global, step] = chosen_lp
+
+                hit_stop = torch.isin(next_tok, stop_tensor) & still_live
+                if hit_stop.any():
+                    lengths[active_idx[hit_stop]] = step + 1
+                    finished_local = finished_local | hit_stop
+
+                if finished_local.all():
+                    break
+                if step + 1 >= max_tokens:
+                    break
+
+                # Compact out finished rows every compact_interval steps
+                if (step + 1) % self.compact_interval == 0 and finished_local.any():
+                    keep = (~finished_local).nonzero(as_tuple=True)[0]
+                    active_idx = active_idx[keep]
+                    next_tok = next_tok[keep]
+                    cur_mask = cur_mask[keep]
+                    finished_local = finished_local[keep]
+                    past_key_values.batch_select_indices(keep)
+
+                cur_mask = torch.cat(
+                    [cur_mask, torch.ones((cur_mask.size(0), 1), device=device, dtype=cur_mask.dtype)],
+                    dim=1,
+                )
+                out = self.module(
+                    input_ids=next_tok.unsqueeze(-1),
+                    attention_mask=cur_mask,
+                    past_key_values=past_key_values,
+                    use_cache=True,
+                )
+                past_key_values = out.past_key_values
+                logits = out.logits[:, -1, :]
+
+            self.generator.set_state(torch.cuda.get_rng_state(device))
+
+        responses = responses[:, :steps_run]
+        lengths = lengths.clamp_max(steps_run)
+        result = {"responses": responses.cpu(), "response_lengths": lengths.cpu()}
+        if log_probs is not None:
+            result["rollout_log_probs"] = log_probs[:, :steps_run].cpu()
+        return DataProto(batch=TensorDict(result, batch_size=bs))
