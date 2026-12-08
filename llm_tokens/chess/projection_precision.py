@@ -490,17 +490,23 @@ def install(model, mode, backward_mode="fp32"):
         projs = (attn.q_proj, attn.k_proj, attn.v_proj)
 
         def q_forward(module, hidden_states):
+            if torch.compiler.is_compiling():
+                return forward(module, hidden_states)
             q_out, k_out, v_out = fused_multi_linear(attn, projs, hidden_states, "_fused_qkv_weight")
             attn._fused_kv_cache = (hidden_states, k_out, v_out)
             return q_out
 
         def k_forward(module, hidden_states):
+            if torch.compiler.is_compiling():
+                return forward(module, hidden_states)
             cached = getattr(attn, "_fused_kv_cache", None)
             if cached is not None and cached[0] is hidden_states:
                 return cached[1]
             return forward(module, hidden_states)
 
         def v_forward(module, hidden_states):
+            if torch.compiler.is_compiling():
+                return forward(module, hidden_states)
             cached = getattr(attn, "_fused_kv_cache", None)
             if cached is not None and cached[0] is hidden_states:
                 attn._fused_kv_cache = None
