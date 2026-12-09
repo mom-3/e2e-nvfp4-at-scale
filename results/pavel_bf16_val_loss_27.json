@@ -1,0 +1,191 @@
+[
+  {
+    "size": "5m",
+    "tokens": "2.1B",
+    "ckpt": "model_5m_2.1B",
+    "val_loss": 0.68652719590399,
+    "n_batches": 18
+  },
+  {
+    "size": "5m",
+    "tokens": "6.3B",
+    "ckpt": "model_5m_6.3B",
+    "val_loss": 0.6284064749876658,
+    "n_batches": 18
+  },
+  {
+    "size": "5m",
+    "tokens": "11B",
+    "ckpt": "model_5m_11B",
+    "val_loss": 0.6159421834680769,
+    "n_batches": 18
+  },
+  {
+    "size": "10m",
+    "tokens": "0.92B",
+    "ckpt": "model_10m_0.92B",
+    "val_loss": 0.6959147519535489,
+    "n_batches": 18
+  },
+  {
+    "size": "10m",
+    "tokens": "2.7B",
+    "ckpt": "model_10m_2.7B",
+    "val_loss": 0.6214353640874227,
+    "n_batches": 18
+  },
+  {
+    "size": "10m",
+    "tokens": "4.6B",
+    "ckpt": "model_10m_4.6B",
+    "val_loss": 0.5974470145172543,
+    "n_batches": 18
+  },
+  {
+    "size": "10m",
+    "tokens": "9.2B",
+    "ckpt": "model_10m_9.2B",
+    "val_loss": 0.5764872034390768,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "0.53B",
+    "ckpt": "model_20m_0.53B",
+    "val_loss": 0.7354481518268585,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "1.6B",
+    "ckpt": "model_20m_1.6B",
+    "val_loss": 0.6297354764408536,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "2.6B",
+    "ckpt": "model_20m_2.6B",
+    "val_loss": 0.5995144579145644,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "5.3B",
+    "ckpt": "model_20m_5.3B",
+    "val_loss": 0.5710696114434136,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "11B",
+    "ckpt": "model_20m_11B",
+    "val_loss": 0.5511782368024191,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "0.69B",
+    "ckpt": "model_50m_0.69B",
+    "val_loss": 0.645246167977651,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "1.1B",
+    "ckpt": "model_50m_1.1B",
+    "val_loss": 0.5639753573470645,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "2.3B",
+    "ckpt": "model_50m_2.3B",
+    "val_loss": 0.5565889179706573,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "4.6B",
+    "ckpt": "model_50m_4.6B",
+    "val_loss": 0.5189731849564446,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "9.2B",
+    "ckpt": "model_50m_9.2B",
+    "val_loss": 0.5093267063299814,
+    "n_batches": 18
+  },
+  {
+    "size": "5m",
+    "tokens": "21B",
+    "ckpt": "model_5m_21B",
+    "val_loss": 0.5981997119055854,
+    "n_batches": 18
+  },
+  {
+    "size": "5m",
+    "tokens": "42B",
+    "ckpt": "model_5m_42B",
+    "val_loss": 0.584362248579661,
+    "n_batches": 18
+  },
+  {
+    "size": "10m",
+    "tokens": "18B",
+    "ckpt": "model_10m_18B",
+    "val_loss": 0.5613757405016158,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "16B",
+    "ckpt": "model_20m_16B",
+    "val_loss": 0.5397601789898343,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "32B",
+    "ckpt": "model_20m_32B",
+    "val_loss": 0.5258601672119565,
+    "n_batches": 18
+  },
+  {
+    "size": "20m",
+    "tokens": "53B",
+    "ckpt": "model_20m_53B",
+    "val_loss": 0.5157222913371192,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "0.23B",
+    "ckpt": "model_50m_0.23B",
+    "val_loss": 0.8426663411988152,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "17B",
+    "ckpt": "model_50m_17B",
+    "val_loss": 0.4959295607275433,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "23B",
+    "ckpt": "model_50m_23B",
+    "val_loss": 0.4930754668182797,
+    "n_batches": 18
+  },
+  {
+    "size": "50m",
+    "tokens": "41B",
+    "ckpt": "model_50m_41B",
+    "val_loss": 0.4853636523087819,
+    "n_batches": 18
+  }
+]
