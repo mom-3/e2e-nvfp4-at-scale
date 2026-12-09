@@ -376,7 +376,7 @@ def install(model, mode, backward_mode="fp32"):
     def quantize_act_cached(activation):
         if mode == "bf16":
             return activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
-        if activation.is_inference() or torch.compiler.is_compiling():
+        if torch.compiler.is_compiling() or activation.is_inference():
             with torch.no_grad():
                 return quantize(activation.detach(), mode, weight=False)
         key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
@@ -394,7 +394,7 @@ def install(model, mode, backward_mode="fp32"):
         if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
             w_bf16 = getattr(module, "_weight_bf16_buf", buf)
             return buf, w_bf16
-        if weight.is_inference() or torch.compiler.is_compiling():
+        if torch.compiler.is_compiling() or weight.is_inference():
             w_det = weight.detach()
             with torch.no_grad():
                 q_w = quantize(w_det, mode, weight=True)
@@ -425,7 +425,7 @@ def install(model, mode, backward_mode="fp32"):
         buf = getattr(owner, buf_attr, None)
         if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
             return buf, buf, split_sizes, weights
-        if any(w.is_inference() for w in weights) or torch.compiler.is_compiling():
+        if torch.compiler.is_compiling() or any(w.is_inference() for w in weights):
             q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
             return torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes, weights
         key = tuple((w._version, mode, w.device, w.dtype) for w in weights)
@@ -439,7 +439,7 @@ def install(model, mode, backward_mode="fp32"):
     def fused_multi_linear(owner, projs, activation, cache_attr):
         q_act = quantize_act_cached(activation)
         q_w_cat, w_bf16_cat, split_sizes, weights = get_fused_weights(owner, projs, cache_attr)
-        if torch.is_grad_enabled() or not weights[0].is_cuda or torch.compiler.is_compiling():
+        if torch.is_grad_enabled() or not weights[0].is_cuda:
             return FusedMultiProjection.apply(
                 activation, q_act, q_w_cat, w_bf16_cat, split_sizes, backward_mode, *weights
             )
@@ -449,7 +449,7 @@ def install(model, mode, backward_mode="fp32"):
         weight = module.weight
         q_act = quantize_act_cached(activation)
         q_weight, weight_bf16 = get_quantized_weight(module, weight)
-        if torch.is_grad_enabled() or not weight.is_cuda or torch.compiler.is_compiling():
+        if torch.is_grad_enabled() or not weight.is_cuda:
             return Projection.apply(activation, weight, q_act, q_weight, weight_bf16, backward_mode)
         return F.linear(q_act, q_weight)
 

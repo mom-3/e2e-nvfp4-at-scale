@@ -264,9 +264,10 @@ class CUDATurnRollout(HFRollout):
         self.compact_min_bucket = int(config.get("compact_min_bucket", 0))  # 0 => auto 3-bucket cap {B, B/2, B/4}
         self.decode_micro_batch_size = int(config.get("decode_micro_batch_size", 128 if (self.use_static_cache or self.compile_decode) else 0))
         self._static_caches = {}
+        self._compiled_decode = None
         if self.compile_decode:
             self.use_static_cache = True
-            self.module.forward = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
+            self._compiled_decode = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
 
     @torch.no_grad()
     def generate_sequences(self, prompts, *, stop_token_ids, max_tokens, n):
@@ -383,16 +384,23 @@ class CUDATurnRollout(HFRollout):
         """
         bs = input_ids.size(0)
         prompt_len = input_ids.size(1)
-        max_cache_len = prompt_len + max_tokens
+        max_cache_len = int(self.config.max_model_len) if self.use_static_cache else (prompt_len + max_tokens)
         device = self.device
         stop_tensor = torch.tensor(stops, device=device, dtype=input_ids.dtype)
         responses = torch.full((bs, max_tokens), pad_id, device=device, dtype=input_ids.dtype)
         lengths = torch.full((bs,), max_tokens, device=device, dtype=torch.long)
         log_probs = torch.zeros((bs, max_tokens), device=device, dtype=torch.float32) if self.collect_log_probs else None
 
-        cur_bucket = bs
-        active_idx = torch.arange(bs, device=device)
-        finished_local = torch.zeros(bs, device=device, dtype=torch.bool)
+        cur_bucket = self._next_bucket(bs, max(bs, 16), 16) if self.compile_decode else bs
+        if cur_bucket > bs:
+            pad_rows = cur_bucket - bs
+            input_ids = torch.cat([input_ids, torch.full((pad_rows, prompt_len), pad_id, device=device, dtype=input_ids.dtype)], dim=0)
+            attention_mask = torch.cat([attention_mask, torch.zeros((pad_rows, prompt_len), device=device, dtype=attention_mask.dtype)], dim=0)
+            active_idx = torch.cat([torch.arange(bs, device=device), torch.full((pad_rows,), -1, device=device, dtype=torch.long)], dim=0)
+            finished_local = torch.cat([torch.zeros(bs, device=device, dtype=torch.bool), torch.ones(pad_rows, device=device, dtype=torch.bool)], dim=0)
+        else:
+            active_idx = torch.arange(bs, device=device)
+            finished_local = torch.zeros(bs, device=device, dtype=torch.bool)
         steps_run = 0
 
         if self.use_static_cache:
@@ -430,20 +438,16 @@ class CUDATurnRollout(HFRollout):
                     next_tok = lp.argmax(-1)
 
                 still_live = ~finished_local
-                live_global = active_idx[still_live]
-                live_tok = next_tok[still_live]
-                responses[live_global, step] = live_tok
+                safe_idx = active_idx.clamp_min(0)
+                responses[safe_idx, step] = torch.where(still_live, next_tok, responses[safe_idx, step])
                 if log_probs is not None:
-                    chosen_lp = lp[still_live].gather(-1, live_tok.unsqueeze(-1)).squeeze(-1)
-                    log_probs[live_global, step] = chosen_lp
+                    chosen_lp = lp.gather(-1, next_tok.unsqueeze(-1)).squeeze(-1)
+                    log_probs[safe_idx, step] = torch.where(still_live, chosen_lp, log_probs[safe_idx, step])
 
                 hit_stop = torch.isin(next_tok, stop_tensor) & still_live
-                if hit_stop.any():
-                    lengths[active_idx[hit_stop]] = step + 1
-                    finished_local = finished_local | hit_stop
+                lengths[safe_idx] = torch.where(hit_stop, step + 1, lengths[safe_idx])
+                finished_local = finished_local | hit_stop
 
-                if finished_local.all():
-                    break
                 if step + 1 >= max_tokens:
                     break
 
@@ -453,6 +457,8 @@ class CUDATurnRollout(HFRollout):
                 # Default 3-bucket cap {B, B/2, B/4} bounds CUDA Graphs to at most 3 shapes.
                 if (step + 1) % self.compact_interval == 0:
                     n_active = int((~finished_local).sum().item())
+                    if n_active == 0:
+                        break
                     min_b = self.compact_min_bucket if self.compact_min_bucket > 0 else max(8, bs // 4)
                     new_bucket = self._next_bucket(n_active, cur_bucket, min_b)
                     if new_bucket < cur_bucket and n_active <= cur_bucket // 2:
@@ -488,7 +494,8 @@ class CUDATurnRollout(HFRollout):
                 if self.use_static_cache:
                     cur_mask[:, cur_seq_len - 1] = 1
                     cache_pos = torch.tensor([cur_seq_len - 1], device=device, dtype=torch.long)
-                    out = self.module(
+                    decode_fn = self._compiled_decode if self._compiled_decode is not None else self.module
+                    out = decode_fn(
                         input_ids=next_tok.unsqueeze(-1),
                         attention_mask=cur_mask,
                         past_key_values=past_key_values,
@@ -511,9 +518,10 @@ class CUDATurnRollout(HFRollout):
 
             self.generator.set_state(torch.cuda.get_rng_state(device))
 
-        responses = responses[:, :steps_run]
-        lengths = lengths.clamp_max(steps_run)
+        actual_steps = min(steps_run, int(lengths.max().item()))
+        responses = responses[:, :actual_steps]
+        lengths = lengths.clamp_max(actual_steps)
         result = {"responses": responses.cpu(), "response_lengths": lengths.cpu()}
         if log_probs is not None:
-            result["rollout_log_probs"] = log_probs[:, :steps_run].cpu()
+            result["rollout_log_probs"] = log_probs[:, :actual_steps].cpu()
         return DataProto(batch=TensorDict(result, batch_size=bs))
