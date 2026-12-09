@@ -1,0 +1,56 @@
+[
+  {
+    "size": "50m",
+    "ckpt": "step_1754",
+    "tokens": "0.92B",
+    "sched": "linear",
+    "anneal_steps": 175,
+    "val_loss": 0.6039733737707138,
+    "elapsed_s": 232.5
+  },
+  {
+    "size": "50m",
+    "ckpt": "step_1754",
+    "tokens": "0.92B",
+    "sched": "1-sqrt",
+    "anneal_steps": 175,
+    "val_loss": 0.603397436439991,
+    "elapsed_s": 204.0
+  },
+  {
+    "size": "50m",
+    "ckpt": "step_3508",
+    "tokens": "1.84B",
+    "sched": "linear",
+    "anneal_steps": 351,
+    "val_loss": 0.5546388030052185,
+    "elapsed_s": 365.0
+  },
+  {
+    "size": "50m",
+    "ckpt": "step_5262",
+    "tokens": "2.76B",
+    "sched": "linear",
+    "anneal_steps": 526,
+    "val_loss": 0.537384882569313,
+    "elapsed_s": 526.5
+  },
+  {
+    "size": "50m",
+    "ckpt": "step_8770",
+    "tokens": "4.60B",
+    "sched": "linear",
+    "anneal_steps": 877,
+    "val_loss": 0.5219341143965721,
+    "elapsed_s": 839.9
+  },
+  {
+    "size": "50m",
+    "ckpt": "final",
+    "tokens": "9.2B",
+    "sched": "linear",
+    "anneal_steps": 1755,
+    "val_loss": 0.5087031573057175,
+    "elapsed_s": 1608.5
+  }
+]
