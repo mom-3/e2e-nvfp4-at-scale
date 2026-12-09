@@ -2,6 +2,7 @@
 
 from functools import cache
 import logging
+import weakref
 
 import torch
 import torch.nn.functional as F
@@ -266,6 +267,21 @@ class Projection(torch.autograd.Function):
         return grad_activation, grad_weight, None, None, None, None
 
 
+class _QKVSlice(torch.autograd.Function):
+    """Attach the original per-projection surrogate backward to a packed forward slice."""
+
+    @staticmethod
+    def forward(ctx, activation, weight, result, weight_bf16, backward_mode):
+        ctx.backward_mode = backward_mode
+        ctx.save_for_backward(activation.to(torch.bfloat16), weight_bf16)
+        return result
+
+    @staticmethod
+    def backward(ctx, grad):
+        dx, dw, *_ = Projection.backward(ctx, grad)
+        return dx, dw, None, None, None
+
+
 class FusedMultiProjection(torch.autograd.Function):
     """Fused QKV or Gate+Up projection using a single GEMM with per-projection weight scales."""
 
@@ -390,29 +406,29 @@ def install(model, mode, backward_mode="fp32"):
         return q_act
 
     def get_quantized_weight(module, weight):
-        buf = getattr(module, "_q_weight_buf", None)
-        if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
-            w_bf16 = getattr(module, "_weight_bf16_buf", buf)
-            return buf, w_bf16
-        if torch.compiler.is_compiling() or weight.is_inference():
-            w_det = weight.detach()
-            with torch.no_grad():
-                q_w = quantize(w_det, mode, weight=True)
-            w_bf16 = w_det if w_det.dtype == torch.bfloat16 else w_det.to(torch.bfloat16)
-            return q_w, w_bf16
-        key = (weight._version, mode, weight.device, weight.dtype)
-        cached = getattr(module, "_quantized_weight", None)
-        if cached is None or cached[0] is not weight or cached[1] != key:
-            w_det = weight.detach()
-            with torch.no_grad():
-                q_w = quantize(w_det, mode, weight=True)
-            w_bf16 = w_det if w_det.dtype == torch.bfloat16 else w_det.to(torch.bfloat16)
-            cached = (weight, key, q_w, w_bf16)
+        if torch.compiler.is_compiling() and not torch.is_grad_enabled():
+            buf = getattr(module, "_q_weight_buf", None)
+            if buf is not None:
+                return buf, buf  # No surrogate backward operand during decode.
+        cacheable = not torch.compiler.is_compiling() and not weight.is_inference()
+        key = (weight._version, mode, weight.device, weight.dtype) if cacheable else None
+        cached = getattr(module, "_quantized_weight", None) if cacheable else None
+        needs_surrogate = torch.is_grad_enabled()
+        current = cached is not None and cached[0] is weight and cached[1] == key
+        if current and (not needs_surrogate or cached[3] is not None):
+            return cached[2], cached[3]
+        with torch.inference_mode(False), torch.no_grad():
+            if not current:
+                q_w = quantize(weight.detach(), mode, weight=True)
+                cached = (weight, key, q_w, q_w if mode == "bf16" else None)
+            if needs_surrogate and cached[3] is None:
+                cached = (*cached[:3], weight.detach().to(torch.bfloat16))
+        if cacheable:
             module._quantized_weight = cached
         return cached[2], cached[3]
 
     def cache_q_act(activation, q_act):
-        if not activation.is_inference() and not torch.compiler.is_compiling():
+        if not torch.compiler.is_compiling() and not activation.is_inference():
             key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
             act_cache[0] = activation
             act_cache[1] = key
@@ -425,33 +441,44 @@ def install(model, mode, backward_mode="fp32"):
         buf = getattr(owner, buf_attr, None)
         if torch.compiler.is_compiling() and not torch.is_grad_enabled() and buf is not None:
             return buf, buf, split_sizes, weights
-        if torch.compiler.is_compiling() or any(w.is_inference() for w in weights):
-            q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
-            return torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes, weights
-        key = tuple((w._version, mode, w.device, w.dtype) for w in weights)
-        cached = getattr(owner, cache_attr, None)
-        if cached is None or cached[0] != weights or cached[1] != key:
-            q_ws, w_bf16s = zip(*(get_quantized_weight(p, w) for p, w in zip(projs, weights)))
-            cached = (weights, key, torch.cat(q_ws, dim=0), torch.cat(w_bf16s, dim=0), split_sizes)
+        cacheable = not torch.compiler.is_compiling() and not any(w.is_inference() for w in weights)
+        key = tuple((w._version, mode, w.device, w.dtype) for w in weights) if cacheable else None
+        cached = getattr(owner, cache_attr, None) if cacheable else None
+        current = cached is not None and cached[1] == key and all(a is b for a, b in zip(cached[0], weights))
+        needs_surrogate = torch.is_grad_enabled() and cache_attr == "_fused_gate_up_weight"
+        if current and (not needs_surrogate or cached[3] is not None):
+            return cached[2], cached[3], split_sizes, weights
+        if not current:
+            q_ws = [get_quantized_weight(p, w)[0] for p, w in zip(projs, weights)]
+            with torch.inference_mode(False):
+                packed = torch.cat(q_ws, dim=0)
+            cached = (weights, key, packed, packed if mode == "bf16" else None)
+        # QKV keeps the original, separate per-projection backward operands.
+        if needs_surrogate and cached[3] is None:
+            operands = [get_quantized_weight(p, w)[1] for p, w in zip(projs, weights)]
+            cached = (*cached[:3], torch.cat(operands, dim=0))
+        if cacheable:
             setattr(owner, cache_attr, cached)
-        return cached[2], cached[3], cached[4], weights
+        return cached[2], cached[3], split_sizes, weights
 
     def fused_multi_linear(owner, projs, activation, cache_attr):
         q_act = quantize_act_cached(activation)
         q_w_cat, w_bf16_cat, split_sizes, weights = get_fused_weights(owner, projs, cache_attr)
-        if torch.is_grad_enabled() or not weights[0].is_cuda:
+        if torch.is_grad_enabled():
             return FusedMultiProjection.apply(
                 activation, q_act, q_w_cat, w_bf16_cat, split_sizes, backward_mode, *weights
             )
         return F.linear(q_act, q_w_cat).split(split_sizes, dim=-1)
 
-    def forward(module, activation):
+    def linear_with_quantized_input(module, activation, q_act):
         weight = module.weight
-        q_act = quantize_act_cached(activation)
         q_weight, weight_bf16 = get_quantized_weight(module, weight)
-        if torch.is_grad_enabled() or not weight.is_cuda:
+        if torch.is_grad_enabled():
             return Projection.apply(activation, weight, q_act, q_weight, weight_bf16, backward_mode)
         return F.linear(q_act, q_weight)
+
+    def forward(module, activation):
+        return linear_with_quantized_input(module, activation, quantize_act_cached(activation))
 
     def head(module, activation):
         return F.linear(activation.float(), module.weight)
@@ -464,7 +491,7 @@ def install(model, mode, backward_mode="fp32"):
             if (
                 mode == "nvfp4" and hidden_states.is_cuda
                 and hidden_states.shape[-1] <= 4096 and hidden_states.shape[-1] % 16 == 0
-                and not torch.compiler.is_compiling()
+                and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
             ):
                 y_bf16, q_y = FusedRMSNormNVFP4.apply(hidden_states, module.weight, module.variance_epsilon)
                 cache_q_act(y_bf16, q_y)
@@ -478,48 +505,71 @@ def install(model, mode, backward_mode="fp32"):
             if (
                 mode == "nvfp4" and gate.is_cuda
                 and gate.shape[-1] <= 4096 and gate.shape[-1] % 16 == 0
-                and not torch.compiler.is_compiling()
+                and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
             ):
                 act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
-                cache_q_act(act_bf16, q_act)
-                return module.down_proj(act_bf16)
+                if module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks:
+                    cache_q_act(act_bf16, q_act)
+                    return module.down_proj(act_bf16)
+                return linear_with_quantized_input(module.down_proj, act_bf16, q_act)
             return module.down_proj(module.act_fn(gate) * up)
         return mlp_forward
 
     def install_fused_qkv(attn):
-        projs = (attn.q_proj, attn.k_proj, attn.v_proj)
+        # Keep the upstream API and honor individual projection hooks. Q, K and V
+        # travel as local tensors, so parent/child installation order is immaterial.
+        from functools import wraps
+        from transformers.models.qwen3.modeling_qwen3 import (
+            ALL_ATTENTION_FUNCTIONS, apply_rotary_pos_emb, eager_attention_forward,
+        )
 
-        def q_forward(module, hidden_states):
-            if torch.compiler.is_compiling():
-                return forward(module, hidden_states)
-            q_out, k_out, v_out = fused_multi_linear(attn, projs, hidden_states, "_fused_qkv_weight")
-            attn._fused_kv_cache = (hidden_states, k_out, v_out)
-            return q_out
+        upstream = attn.forward
 
-        def k_forward(module, hidden_states):
-            if torch.compiler.is_compiling():
-                return forward(module, hidden_states)
-            cached = getattr(attn, "_fused_kv_cache", None)
-            if cached is not None and cached[0] is hidden_states:
-                return cached[1]
-            return forward(module, hidden_states)
+        @wraps(upstream)
+        def attention_forward(hidden_states, position_embeddings, attention_mask,
+                              past_key_value=None, cache_position=None, **kwargs):
+            projs = (attn.q_proj, attn.k_proj, attn.v_proj)
+            backend = attn.config._attn_implementation
+            if ((torch.is_grad_enabled() and (torch.compiler.is_compiling() or backward_mode != "fp32"))
+                    or hidden_states.device.type not in ("cuda", "cpu") or backend not in ("eager", "sdpa")
+                    or kwargs.get("output_attentions", False)
+                    or any(p._forward_hooks or p._forward_pre_hooks for p in projs)):
+                return upstream(hidden_states, position_embeddings, attention_mask,
+                                past_key_value=past_key_value, cache_position=cache_position, **kwargs)
+            packed, _, sizes, _ = get_fused_weights(attn, projs, "_fused_qkv_weight")
+            with torch.no_grad():
+                q_act = quantize_act_cached(hidden_states)
+                projected = F.linear(q_act, packed).split(sizes, dim=-1)
+            if torch.is_grad_enabled():
+                projected = tuple(
+                    _QKVSlice.apply(hidden_states, p.weight, value, get_quantized_weight(p, p.weight)[1], backward_mode)
+                    for p, value in zip(projs, projected)
+                )
+            q, k, v = projected
+            shape = (*hidden_states.shape[:-1], -1, attn.head_dim)
+            q = attn.q_norm(q.reshape(shape)).transpose(1, 2)
+            k = attn.k_norm(k.reshape(shape)).transpose(1, 2)
+            v = v.reshape(shape).transpose(1, 2)
+            cos, sin = position_embeddings
+            q, k = apply_rotary_pos_emb(q, k, cos, sin)
+            if past_key_value is not None:
+                k, v = past_key_value.update(
+                    k, v, attn.layer_idx, {"sin": sin, "cos": cos, "cache_position": cache_position},
+                )
+            attention = eager_attention_forward if backend == "eager" else ALL_ATTENTION_FUNCTIONS[backend]
+            out, weights = attention(attn, q, k, v, attention_mask,
+                                     dropout=attn.attention_dropout if attn.training else 0.0,
+                                     scaling=attn.scaling, sliding_window=attn.sliding_window, **kwargs)
+            return attn.o_proj(out.reshape(*hidden_states.shape[:-1], -1).contiguous()), weights
 
-        def v_forward(module, hidden_states):
-            if torch.compiler.is_compiling():
-                return forward(module, hidden_states)
-            cached = getattr(attn, "_fused_kv_cache", None)
-            if cached is not None and cached[0] is hidden_states:
-                attn._fused_kv_cache = None
-                return cached[2]
-            return forward(module, hidden_states)
-
-        attn.q_proj.forward = MethodType(q_forward, attn.q_proj)
-        attn.k_proj.forward = MethodType(k_forward, attn.k_proj)
-        attn.v_proj.forward = MethodType(v_forward, attn.v_proj)
+        attn.forward = attention_forward
 
     from types import MethodType
+    import transformers
     from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3MLP, Qwen3RMSNorm
     count = 0
+    leaves = []
+    groups = []
     for name, module in model.named_modules():
         leaf = name.split(".")[-1]
         if leaf in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
@@ -527,56 +577,62 @@ def install(model, mode, backward_mode="fp32"):
                 raise TypeError(name)
             module.forward = MethodType(forward, module)
             count += 1
+            leaves.append(module)
         if isinstance(module, Qwen3RMSNorm):
             if leaf in ("input_layernorm", "post_attention_layernorm"):
                 module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
             module.register_forward_hook(bf16_output)
         if isinstance(module, Qwen3MLP):
             module.forward = MethodType(make_fused_mlp_forward(module), module)
-        if isinstance(module, Qwen3Attention):
+            groups.append((module, (module.gate_proj, module.up_proj), "_fused_gate_up_weight"))
+        if isinstance(module, Qwen3Attention) and transformers.__version__ == "4.51.3":
             install_fused_qkv(module)
+            groups.append((module, (module.q_proj, module.k_proj, module.v_proj), "_fused_qkv_weight"))
     if count != 7 * model.config.num_hidden_layers:
         raise ValueError(f"Unexpected number of wrapped projections: {count}")
     model.get_input_embeddings().register_forward_hook(bf16_output)
     model.get_output_embeddings().forward = MethodType(head, model.get_output_embeddings())
     model._projection_precision_mode = mode
+    packed_projs = {proj for _, projs, _ in groups for proj in projs}
+    separate_projs = [proj for proj in leaves if proj not in packed_projs]
+
+    def refresh():
+        for proj in separate_projs:
+            q_w, _ = get_quantized_weight(proj, proj.weight)
+            _refresh_buffer(proj, "_q_weight_buf", q_w)
+        for owner, projs, attr in groups:
+            packed, _, sizes, _ = get_fused_weights(owner, projs, attr)
+            if _refresh_buffer(owner, attr + "_buf", packed):
+                # Individual fallbacks and the fused GEMM share one stable allocation.
+                for proj, view in zip(projs, getattr(owner, attr + "_buf").split(sizes)):
+                    proj._q_weight_buf = view
+
+    model._refresh_projection_buffers = refresh
+
+
+def _refresh_buffer(module, name, source):
+    # The eager cache replaces its immutable tensor on a weight epoch change.
+    # A weak reference avoids keeping the previous epoch's weights alive.
+    ref = getattr(module, name + "_source", None)
+    if ref is not None and ref() is source:
+        return False
+    buf = getattr(module, name, None)
+    new_storage = buf is None or buf.shape != source.shape or buf.device != source.device or buf.dtype != source.dtype
+    if new_storage:
+        with torch.inference_mode(False):
+            setattr(module, name, source.clone())
+    else:
+        buf.copy_(source)
+    setattr(module, name + "_source", weakref.ref(source))
+    return new_storage
 
 
 @torch.no_grad()
 def refresh_quantized_weights(model):
-    """Refresh persistent fixed-address quantized weight buffers in-place for CUDA Graph decode.
-
-    Call once per RL step before entering a torch.compile(mode='reduce-overhead') decode loop.
-    In-place .copy_() preserves GPU memory addresses so CUDA Graphs never recapture across steps.
-    """
-    mode = getattr(model, "_projection_precision_mode", None)
-    if mode is None:
-        return
-    from transformers.models.qwen3.modeling_qwen3 import Qwen3Attention, Qwen3MLP
-    for name, module in model.named_modules():
-        leaf = name.split(".")[-1]
-        if leaf in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
-            q_w = quantize(module.weight.detach(), mode, weight=True)
-            buf = getattr(module, "_q_weight_buf", None)
-            if buf is None or buf.shape != q_w.shape or buf.device != q_w.device or buf.dtype != q_w.dtype:
-                module._q_weight_buf = q_w.clone()
-            else:
-                buf.copy_(q_w)
-    for module in model.modules():
-        if isinstance(module, Qwen3Attention):
-            qkv = torch.cat((module.q_proj._q_weight_buf, module.k_proj._q_weight_buf, module.v_proj._q_weight_buf), dim=0)
-            buf = getattr(module, "_fused_qkv_weight_buf", None)
-            if buf is None or buf.shape != qkv.shape or buf.device != qkv.device or buf.dtype != qkv.dtype:
-                module._fused_qkv_weight_buf = qkv.clone()
-            else:
-                buf.copy_(qkv)
-        elif isinstance(module, Qwen3MLP):
-            gu = torch.cat((module.gate_proj._q_weight_buf, module.up_proj._q_weight_buf), dim=0)
-            buf = getattr(module, "_fused_gate_up_weight_buf", None)
-            if buf is None or buf.shape != gu.shape or buf.device != gu.device or buf.dtype != gu.dtype:
-                module._fused_gate_up_weight_buf = gu.clone()
-            else:
-                buf.copy_(gu)
+    """Prepare stable-address decode weights using the current per-projection eager caches."""
+    refresh = getattr(model, "_refresh_projection_buffers", None)
+    if refresh is not None:
+        refresh()
 
 
 def configure_xla():

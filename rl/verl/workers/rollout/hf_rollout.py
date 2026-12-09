@@ -26,6 +26,7 @@ from tensordict import TensorDict
 from torch import nn
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 from transformers import GenerationConfig
+from transformers.cache_utils import Cache, StaticCache
 
 from verl import DataProto
 from verl.utils.device import get_device_name, get_torch_device
@@ -249,6 +250,33 @@ class XLATurnRollout(HFRollout):
         ))
 
 
+class _PrefixCache(Cache):
+    """Dynamic attention geometry with one statically allocated BF16 storage slab."""
+
+    def __init__(self, storage):
+        super().__init__()
+        self.storage = storage
+        self.length = 0
+
+    def get_seq_length(self, layer_idx=0):
+        return self.length
+
+    def get_max_cache_shape(self):
+        return self.storage.max_cache_len
+
+    def update(self, key_states, value_states, layer_idx, cache_kwargs=None):
+        # This segment decoder only appends a contiguous prompt and single tokens.
+        # Copy into the real lanes. The unused tail of the slab is never read.
+        rows, width = key_states.size(0), key_states.size(-2)
+        if layer_idx == 0:
+            self.length += width
+        keys = self.storage.key_cache[layer_idx][:rows, :, :self.length]
+        values = self.storage.value_cache[layer_idx][:rows, :, :self.length]
+        keys[:, :, -width:].copy_(key_states)
+        values[:, :, -width:].copy_(value_states)
+        return keys, values
+
+
 class CUDATurnRollout(HFRollout):
     """Generate chess segments with the CUDA KV cache and behavior-token log probabilities."""
 
@@ -258,16 +286,28 @@ class CUDATurnRollout(HFRollout):
         self.collect_log_probs = collect_log_probs
         seed = int(config.get("seed", 42))
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
-        self.use_static_cache = bool(config.get("use_static_cache", False))
         self.compile_decode = bool(config.get("compile_decode", False))
+        self.use_static_cache = self.compile_decode or bool(config.get("use_static_cache", False))
+        # Eager attention can consume just the written prefix. Fixed-width compiled
+        # attention keeps the same input shapes as cache_position advances.
+        self._prefix_attention = self.use_static_cache and not self.compile_decode
         self.compact_interval = int(config.get("compact_interval", 0))
-        self.compact_min_bucket = int(config.get("compact_min_bucket", 0))  # 0 => auto 3-bucket cap {B, B/2, B/4}
-        self.decode_micro_batch_size = int(config.get("decode_micro_batch_size", 128 if (self.use_static_cache or self.compile_decode) else 0))
-        self._static_caches = {}
+        self.compact_min_bucket = int(config.get("compact_min_bucket", 0))
+        self.decode_micro_batch_size = int(config.get("decode_micro_batch_size", 0))
+        self._static_cache = None
         self._compiled_decode = None
         if self.compile_decode:
-            self.use_static_cache = True
-            self._compiled_decode = torch.compile(self.module.forward, mode="reduce-overhead", fullgraph=False)
+            # CPU replay checks Dynamo capture with the original ATen kernels.
+            # Production uses Inductor with graph pools off and explicit BF16 round trips.
+            kwargs = ({"options": {"triton.cudagraphs": False, "emulate_precision_casts": True}}
+                      if self.device.type == "cuda" else {"backend": "eager"})
+            self._compiled_decode = torch.compile(self.module.forward, fullgraph=True, **kwargs)
+
+    _STATIC_ROWS = 32
+
+    @property
+    def supports_row_token_limits(self):
+        return self.use_static_cache or self.compact_interval > 0
 
     @torch.no_grad()
     def generate_sequences(self, prompts, *, stop_token_ids, max_tokens, n):
@@ -277,10 +317,10 @@ class CUDATurnRollout(HFRollout):
         stops = list(dict.fromkeys([prompts.meta_info["eos_token_id"], *stop_token_ids]))
         sampling = self.config.val_kwargs if prompts.meta_info.get("validate", False) else self.config
         do_sample = prompts.meta_info.get("do_sample", True)
-        kwargs = dict(temperature=float(sampling.temperature), top_k=0, top_p=1.0) if do_sample else {}
-        input_ids = prompts.batch["input_ids"].to(self.device)
-        attention_mask = prompts.batch["attention_mask"].to(self.device)
-        max_tokens = min(max_tokens, int(self.config.max_model_len) - input_ids.size(1))
+        temperature = float(sampling.temperature) if do_sample else 1.0
+        if do_sample and temperature <= 0:
+            raise ValueError("Sampling requires a positive temperature")
+        max_tokens = min(max_tokens, int(self.config.max_model_len) - prompts.batch["input_ids"].size(1))
         if max_tokens < 1:
             raise ValueError("No generation budget remains in the configured model context")
 
@@ -288,34 +328,47 @@ class CUDATurnRollout(HFRollout):
         if self.compile_decode:
             from llm_tokens.chess.projection_precision import refresh_quantized_weights
             refresh_quantized_weights(self.module)
-        if self.decode_micro_batch_size > 0 and len(prompts) > self.decode_micro_batch_size:
-            chunks = prompts.chunk(chunks=(len(prompts) + self.decode_micro_batch_size - 1) // self.decode_micro_batch_size)
-            return DataProto.concat([
-                self.generate_sequences(chunk, stop_token_ids=stop_token_ids, max_tokens=max_tokens, n=n)
-                for chunk in chunks
-            ])
-        if self.compact_interval > 0 and max_tokens > self.compact_interval:
-            return self._generate_compacted(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                pad_id=pad_id,
-                stops=stops,
-                do_sample=do_sample,
-                temperature=float(sampling.temperature) if do_sample else 1.0,
-                max_tokens=max_tokens,
-            )
-
-        gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
+        cap = self.decode_micro_batch_size if self.decode_micro_batch_size > 0 else len(prompts)
         if self.use_static_cache:
-            gen_cfg_kwargs["cache_implementation"] = "static"
-        with torch.random.fork_rng(devices=[self.device.index]):
-            torch.cuda.set_rng_state(self.generator.get_state(), self.device)
+            cap = min(cap, self._STATIC_ROWS)
+        manual = self.use_static_cache or (self.compact_interval > 0 and max_tokens > self.compact_interval)
+        generate = self._generate_compacted if manual else self._generate_hf
+        chunks = []
+        for start in range(0, len(prompts), cap):
+            rows = slice(start, start + cap)
+            limits = {}
+            if manual and "response_token_limit" in prompts.batch:
+                limits["row_limits"] = prompts.batch["response_token_limit"][rows].to(self.device)
+            chunks.append(generate(
+                input_ids=prompts.batch["input_ids"][rows].to(self.device),
+                attention_mask=prompts.batch["attention_mask"][rows].to(self.device),
+                pad_id=pad_id, stops=stops, do_sample=do_sample,
+                temperature=temperature, max_tokens=max_tokens, **limits,
+            ))
+        if len(chunks) == 1:
+            return chunks[0]
+        width = max(chunk.batch["responses"].size(1) for chunk in chunks)
+        for chunk in chunks:
+            delta = width - chunk.batch["responses"].size(1)
+            if delta:
+                for key, fill in (("responses", pad_id), ("rollout_log_probs", 0.0)):
+                    if key in chunk.batch:
+                        chunk.batch[key] = torch.nn.functional.pad(chunk.batch[key], (0, delta), value=fill)
+        return DataProto.concat(chunks)
+
+    def _generate_hf(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature, max_tokens):
+        kwargs = dict(temperature=temperature, top_k=0, top_p=1.0) if do_sample else {}
+        gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
+        devices = [self.device.index] if self.device.type == "cuda" else []
+        device_rng = torch.cuda if devices else torch
+        with torch.random.fork_rng(devices=devices):
+            device_rng.set_rng_state(self.generator.get_state(), *devices)
             output = self.module.generate(
                 input_ids=input_ids, attention_mask=attention_mask,
                 generation_config=GenerationConfig(**gen_cfg_kwargs),
                 max_new_tokens=max_tokens, output_scores=self.collect_log_probs, return_dict_in_generate=True, use_cache=True,
             )
-            self.generator.set_state(torch.cuda.get_rng_state(self.device))
+            self.generator.set_state(device_rng.get_rng_state(*devices))
 
         responses = output.sequences[:, input_ids.size(1):]
         stop_mask = torch.isin(responses, torch.tensor(stops, device=self.device))
@@ -323,10 +376,14 @@ class CUDATurnRollout(HFRollout):
         lengths = torch.where(stop_mask, positions + 1, responses.size(1)).amin(dim=1)
         result = {"responses": responses.cpu(), "response_lengths": lengths.cpu()}
         if self.collect_log_probs:
-            scores = torch.stack(output.scores, dim=1).float()
-            log_probs = scores.log_softmax(-1).gather(-1, responses.unsqueeze(-1)).squeeze(-1)
+            # HF already holds the score history. Bound the extra vocabulary-sized temporaries.
+            log_probs = torch.empty_like(responses, dtype=torch.float32)
+            for start in range(0, responses.size(1), 64):
+                cols = slice(start, start + 64)
+                scores = torch.stack(output.scores[cols], dim=1).float()
+                log_probs[:, cols] = scores.log_softmax(-1).gather(-1, responses[:, cols, None]).squeeze(-1)
             result["rollout_log_probs"] = log_probs.cpu()
-        return DataProto(batch=TensorDict(result, batch_size=len(prompts)))
+        return DataProto(batch=TensorDict(result, batch_size=input_ids.size(0)))
 
     @staticmethod
     def _next_bucket(n_active: int, max_bucket: int, min_bucket: int) -> int:
@@ -335,193 +392,120 @@ class CUDATurnRollout(HFRollout):
             bucket *= 2
         return min(bucket, max_bucket)
 
-    def _get_or_create_static_cache(self, batch_size: int, max_cache_len: int):
-        from transformers.cache_utils import StaticCache
-        key = (batch_size, max_cache_len)
-        cache = self._static_caches.get(key)
-        if cache is None:
-            cache = StaticCache(
-                config=self.module.config,
-                max_batch_size=batch_size,
-                max_cache_len=max_cache_len,
-                device=self.device,
-                dtype=torch.bfloat16,
+    def _workspace(self):
+        if self._static_cache is None:
+            self._static_cache = StaticCache(
+                config=self.module.config, max_batch_size=self._STATIC_ROWS,
+                max_cache_len=int(self.config.max_model_len), device=self.device, dtype=torch.bfloat16,
             )
-            self._static_caches[key] = cache
-        else:
-            cache.reset()
-        return cache
-
-    @staticmethod
-    def _compact_static_cache(src_cache, dst_cache, keep_indices: torch.Tensor, seq_len: int):
-        """Copy live KV rows into a smaller power-of-2 bucket StaticCache."""
-        n_live = keep_indices.numel()
-        for layer_idx in range(len(src_cache.key_cache)):
-            dst_cache.key_cache[layer_idx][:n_live, :, :seq_len, :].copy_(
-                src_cache.key_cache[layer_idx].index_select(0, keep_indices)[:, :, :seq_len, :]
-            )
-            dst_cache.value_cache[layer_idx][:n_live, :, :seq_len, :].copy_(
-                src_cache.value_cache[layer_idx].index_select(0, keep_indices)[:, :, :seq_len, :]
-            )
+        elif not self._prefix_attention:
+            self._static_cache.reset()
+        if self._prefix_attention:
+            # Every visible column is overwritten in the real lanes before attention reads it.
+            return _PrefixCache(self._static_cache)
+        return self._static_cache
 
     @torch.no_grad()
-    def _generate_compacted(
-        self,
-        *,
-        input_ids: torch.Tensor,
-        attention_mask: torch.Tensor,
-        pad_id: int,
-        stops: list[int],
-        do_sample: bool,
-        temperature: float,
-        max_tokens: int,
-    ) -> DataProto:
-        """KV-cached decode with power-of-2 / halving batch-size bucketing compaction.
-
-        Only compacts when active rows <= cur_bucket // 2, padding to the next power-of-2
-        bucket (down to compact_min_bucket). Composes cleanly with StaticCache + compile_decode
-        (CUDA Graphs) by bounding captured decode graphs to at most log2(B) fixed shapes.
-        """
-        bs = input_ids.size(0)
-        prompt_len = input_ids.size(1)
-        max_cache_len = int(self.config.max_model_len) if self.use_static_cache else (prompt_len + max_tokens)
+    def _generate_compacted(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature,
+                            max_tokens, row_limits=None):
+        """One fixed workspace for static decode. Dynamic decode may pack survivors."""
+        bs, prompt_len = input_ids.shape
         device = self.device
-        stop_tensor = torch.tensor(stops, device=device, dtype=input_ids.dtype)
-        responses = torch.full((bs, max_tokens), pad_id, device=device, dtype=input_ids.dtype)
-        lengths = torch.full((bs,), max_tokens, device=device, dtype=torch.long)
-        log_probs = torch.zeros((bs, max_tokens), device=device, dtype=torch.float32) if self.collect_log_probs else None
+        capacity = self._STATIC_ROWS if self.compile_decode else bs
+        lane = torch.arange(capacity, device=device)
+        active_idx = torch.where(lane < bs, lane, -1)
+        finished = active_idx < 0
+        # An inactive lane may still write its old value. Give every dummy its own sink.
+        write_idx = torch.where(finished, bs + lane, active_idx)
+        storage_rows = bs + capacity
+        responses = input_ids.new_full((storage_rows, max_tokens), pad_id)
+        lengths = input_ids.new_full((storage_rows,), max_tokens)
+        if row_limits is not None:
+            lengths[:bs] = row_limits.clamp(0, max_tokens)
+            lane_limits = lengths[write_idx]
+            finished |= lane_limits <= 0
+        log_probs = torch.zeros((storage_rows, max_tokens), dtype=torch.float32, device=device) if self.collect_log_probs else None
+        stop_tensor = input_ids.new_tensor(stops)
 
-        cur_bucket = self._next_bucket(bs, max(bs, 16), 16) if self.compile_decode else bs
-        if cur_bucket > bs:
-            pad_rows = cur_bucket - bs
-            input_ids = torch.cat([input_ids, torch.full((pad_rows, prompt_len), pad_id, device=device, dtype=input_ids.dtype)], dim=0)
-            attention_mask = torch.cat([attention_mask, torch.zeros((pad_rows, prompt_len), device=device, dtype=attention_mask.dtype)], dim=0)
-            active_idx = torch.cat([torch.arange(bs, device=device), torch.full((pad_rows,), -1, device=device, dtype=torch.long)], dim=0)
-            finished_local = torch.cat([torch.zeros(bs, device=device, dtype=torch.bool), torch.ones(pad_rows, device=device, dtype=torch.bool)], dim=0)
-        else:
-            active_idx = torch.arange(bs, device=device)
-            finished_local = torch.zeros(bs, device=device, dtype=torch.bool)
-        steps_run = 0
+        if capacity > bs:
+            input_ids = torch.nn.functional.pad(input_ids, (0, 0, 0, capacity - bs), value=pad_id)
+            attention_mask = torch.nn.functional.pad(attention_mask, (0, 0, 0, capacity - bs))
+            attention_mask[bs:, -1] = 1  # Give each dummy a valid prefill key.
+        logical_pos = attention_mask.long().cumsum(-1) - 1
+        logical_pos.masked_fill_(attention_mask == 0, 1)  # HF generation convention
+        next_pos = logical_pos[:, -1:].contiguous() + 1
 
-        if self.use_static_cache:
-            past_key_values = self._get_or_create_static_cache(cur_bucket, max_cache_len)
-            cur_mask = torch.zeros((cur_bucket, max_cache_len), device=device, dtype=attention_mask.dtype)
-            cur_mask[:, :prompt_len] = attention_mask
-            prefill_pos = torch.arange(prompt_len, device=device)
-        else:
-            past_key_values = None
-            cur_mask = attention_mask
-            prefill_pos = None
-
-        with torch.random.fork_rng(devices=[device.index]):
-            torch.cuda.set_rng_state(self.generator.get_state(), device)
-            if self.use_static_cache:
-                out = self.module(
-                    input_ids=input_ids,
-                    attention_mask=cur_mask[:, :prompt_len],
-                    past_key_values=past_key_values,
-                    cache_position=prefill_pos,
-                    use_cache=True,
-                )
+        cache = self._workspace() if self.use_static_cache else None
+        prefill_slots = torch.arange(prompt_len, device=device)
+        output = self.module(
+            input_ids=input_ids, position_ids=logical_pos, attention_mask=attention_mask,
+            past_key_values=cache, cache_position=prefill_slots, use_cache=True, logits_to_keep=1,
+        )
+        cache, logits = output.past_key_values, output.logits[:, -1, :]
+        del output
+        mask_width = int(self.config.max_model_len) if self.use_static_cache else prompt_len + max_tokens
+        mask = attention_mask.new_zeros((capacity, mask_width))
+        mask[:, :prompt_len] = attention_mask
+        slot = input_ids.new_full((1,), prompt_len)
+        valid_lanes = bs
+        poll = max(1, self.compact_interval)
+        decode = self._compiled_decode or self.module
+        for step in range(max_tokens):
+            scores = logits[:valid_lanes].float()
+            if do_sample and temperature != 1.0:
+                scores = scores / temperature
+            if do_sample:
+                tok = torch.multinomial(scores.softmax(-1), 1, generator=self.generator).squeeze(-1)
             else:
-                out = self.module(input_ids=input_ids, attention_mask=cur_mask, use_cache=True)
-                past_key_values = out.past_key_values
-            logits = out.logits[:, -1, :]
+                tok = scores.argmax(-1)
+            dest = write_idx[:valid_lanes]
+            if log_probs is not None:
+                chosen = scores.log_softmax(-1).gather(1, tok[:, None]).squeeze(1)
+                log_probs[dest, step] = torch.where(finished[:valid_lanes], 0.0, chosen)
+            if valid_lanes < len(finished):
+                tok = torch.nn.functional.pad(tok, (0, len(finished) - valid_lanes), value=pad_id)
+            responses[write_idx, step] = torch.where(finished, pad_id, tok)
+            hit = ~finished & torch.isin(tok, stop_tensor)
+            lengths[write_idx] = torch.where(hit, step + 1, lengths[write_idx])
+            finished |= hit
+            if row_limits is not None:
+                finished |= step + 1 >= lane_limits
+            if step + 1 == max_tokens:
+                break
 
-            for step in range(max_tokens):
-                steps_run = step + 1
-                scaled = logits.float() / temperature if do_sample else logits.float()
-                lp = scaled.log_softmax(-1)
-                if do_sample:
-                    next_tok = torch.multinomial(lp.exp(), 1).squeeze(-1)
-                else:
-                    next_tok = lp.argmax(-1)
-
-                still_live = ~finished_local
-                safe_idx = active_idx.clamp_min(0)
-                responses[safe_idx, step] = torch.where(still_live, next_tok, responses[safe_idx, step])
-                if log_probs is not None:
-                    chosen_lp = lp.gather(-1, next_tok.unsqueeze(-1)).squeeze(-1)
-                    log_probs[safe_idx, step] = torch.where(still_live, chosen_lp, log_probs[safe_idx, step])
-
-                hit_stop = torch.isin(next_tok, stop_tensor) & still_live
-                lengths[safe_idx] = torch.where(hit_stop, step + 1, lengths[safe_idx])
-                finished_local = finished_local | hit_stop
-
-                if step + 1 >= max_tokens:
+            if (step + 1) % poll == 0:
+                n_active = int((~finished).sum().item())
+                if n_active == 0:
                     break
+                if not self.use_static_cache and n_active <= len(finished) // 2:
+                    floor = self.compact_min_bucket if self.compact_min_bucket > 0 else max(8, bs // 4)
+                    bucket = self._next_bucket(n_active, len(finished), floor)
+                    if bucket < len(finished):
+                        keep = (~finished).nonzero(as_tuple=True)[0]
+                        # DynamicCache expects all lanes in the new bucket.
+                        gather = torch.cat((keep, keep[:1].expand(bucket - n_active)))
+                        cache.batch_select_indices(gather)
+                        mask, next_pos, tok = mask[gather], next_pos[gather], tok[gather]
+                        if row_limits is not None:
+                            lane_limits = lane_limits[gather]
+                        active_idx = torch.nn.functional.pad(active_idx[keep], (0, bucket - n_active), value=-1)
+                        finished = active_idx < 0
+                        write_idx = torch.where(finished, bs + lane[:bucket], active_idx)
+                        valid_lanes = n_active
 
-                cur_seq_len = prompt_len + step + 1
+            col = prompt_len + step
+            mask[:, col] = 1
+            decode_mask = mask if self.compile_decode else mask[:, :col + 1]
+            output = decode(input_ids=tok[:, None], attention_mask=decode_mask, position_ids=next_pos,
+                            cache_position=slot, past_key_values=cache, use_cache=True, logits_to_keep=1)
+            cache, logits = output.past_key_values, output.logits[:, -1, :]
+            del output
+            slot.add_(1)
+            next_pos.add_(1)
 
-                # Power-of-2 / halving bucket compaction: only compact when active <= cur_bucket // 2
-                # Default 3-bucket cap {B, B/2, B/4} bounds CUDA Graphs to at most 3 shapes.
-                if (step + 1) % self.compact_interval == 0:
-                    n_active = int((~finished_local).sum().item())
-                    if n_active == 0:
-                        break
-                    min_b = self.compact_min_bucket if self.compact_min_bucket > 0 else max(8, bs // 4)
-                    new_bucket = self._next_bucket(n_active, cur_bucket, min_b)
-                    if new_bucket < cur_bucket and n_active <= cur_bucket // 2:
-                        keep = (~finished_local).nonzero(as_tuple=True)[0]
-                        pad_n = new_bucket - n_active
-                        new_active_idx = torch.full((new_bucket,), -1, device=device, dtype=active_idx.dtype)
-                        new_active_idx[:n_active] = active_idx[keep]
-                        new_next_tok = torch.full((new_bucket,), pad_id, device=device, dtype=next_tok.dtype)
-                        new_next_tok[:n_active] = next_tok[keep]
-                        new_finished = torch.ones((new_bucket,), device=device, dtype=torch.bool)
-                        new_finished[:n_active] = False
-
-                        if self.use_static_cache:
-                            dst_cache = self._get_or_create_static_cache(new_bucket, max_cache_len)
-                            self._compact_static_cache(past_key_values, dst_cache, keep, cur_seq_len - 1)
-                            past_key_values = dst_cache
-                            new_mask = torch.zeros((new_bucket, max_cache_len), device=device, dtype=cur_mask.dtype)
-                            new_mask[:n_active, :cur_seq_len] = cur_mask[keep, :cur_seq_len]
-                            cur_mask = new_mask
-                        else:
-                            if pad_n > 0:
-                                keep_padded = torch.cat([keep, keep[:1].expand(pad_n)], dim=0)
-                            else:
-                                keep_padded = keep
-                            past_key_values.batch_select_indices(keep_padded)
-                            cur_mask = cur_mask[keep_padded]
-
-                        active_idx = new_active_idx
-                        next_tok = new_next_tok
-                        finished_local = new_finished
-                        cur_bucket = new_bucket
-
-                if self.use_static_cache:
-                    cur_mask[:, cur_seq_len - 1] = 1
-                    cache_pos = torch.tensor([cur_seq_len - 1], device=device, dtype=torch.long)
-                    decode_fn = self._compiled_decode if self._compiled_decode is not None else self.module
-                    out = decode_fn(
-                        input_ids=next_tok.unsqueeze(-1),
-                        attention_mask=cur_mask,
-                        past_key_values=past_key_values,
-                        cache_position=cache_pos,
-                        use_cache=True,
-                    )
-                else:
-                    cur_mask = torch.cat(
-                        [cur_mask, torch.ones((cur_mask.size(0), 1), device=device, dtype=cur_mask.dtype)],
-                        dim=1,
-                    )
-                    out = self.module(
-                        input_ids=next_tok.unsqueeze(-1),
-                        attention_mask=cur_mask,
-                        past_key_values=past_key_values,
-                        use_cache=True,
-                    )
-                    past_key_values = out.past_key_values
-                logits = out.logits[:, -1, :]
-
-            self.generator.set_state(torch.cuda.get_rng_state(device))
-
-        actual_steps = min(steps_run, int(lengths.max().item()))
-        responses = responses[:, :actual_steps]
-        lengths = lengths.clamp_max(actual_steps)
-        result = {"responses": responses.cpu(), "response_lengths": lengths.cpu()}
+        lengths = lengths[:bs].cpu()
+        width = int(lengths.max())
+        result = {"responses": responses[:bs, :width].cpu(), "response_lengths": lengths}
         if log_probs is not None:
-            result["rollout_log_probs"] = log_probs[:, :actual_steps].cpu()
+            result["rollout_log_probs"] = log_probs[:bs, :width].cpu()
         return DataProto(batch=TensorDict(result, batch_size=bs))

@@ -27,6 +27,10 @@ class LocalRolloutContext(nullcontext):
     postprocess_data = preprocess_data
 
 
+def rollout_forward_precision(config):
+    return config.rollout.get("forward_precision") or config.model.forward_precision
+
+
 class LocalChessWorkerGroup:
     """Run fixed policy lag using the original chess turn loop and GRPO actor."""
 
@@ -42,7 +46,10 @@ class LocalChessWorkerGroup:
         self.config = config
         self.tokenizer = tokenizer
         self.lag = int(config.rollout.get("policy_lag", 0))
+        self.rollout_precision = rollout_forward_precision(config)
+        self.separate_behavior = bool(self.lag or self.rollout_precision != config.model.forward_precision)
         self.version = 0
+        self._loaded_behavior_version = None
         self.snapshots = {}
         actor_cfg = OmegaConf.create(OmegaConf.to_container(config.actor, resolve=True))
         actor_cfg.ppo_mini_batch_size *= config.rollout.n
@@ -64,7 +71,7 @@ class LocalChessWorkerGroup:
         self.actor = DataParallelPPOActor(actor_cfg, self.model, self.optimizer, xla_mesh=mesh, explicit_precision=True)
         ref_model = self._model().requires_grad_(False) if actor_cfg.use_kl_loss else None
         self.reference = DataParallelPPOActor(actor_cfg, ref_model, xla_mesh=mesh, explicit_precision=True) if ref_model else None
-        behavior = self._model().requires_grad_(False) if self.lag else self.model
+        behavior = self._model(precision=self.rollout_precision).requires_grad_(False) if self.separate_behavior else self.model
         self.rollout = self._rollout(behavior, config.rollout, mesh)
         self.validation_rng = self.rollout.generator.get_state()
         self.diagnostics = bool(actor_cfg.get("chess_diagnostics", False))
@@ -75,13 +82,13 @@ class LocalChessWorkerGroup:
             self._previous_weights = self.snapshots.get(0) if self.lag else self._model_state()
             self._previous_logits = self._probe_logits()
 
-    def _model(self, *, check_checkpoint=False):
+    def _model(self, *, check_checkpoint=False, precision=None):
         model = AutoModelForCausalLM.from_pretrained(
             self.config.model.path, torch_dtype=torch.float32, attn_implementation=self.attention_backend,
         )
         if check_checkpoint:
             require_finite(model.named_parameters(), step=0, phase="grpo_checkpoint")
-        prepare_training_model(model, self.config.model.forward_precision, "adamw")
+        prepare_training_model(model, precision or self.config.model.forward_precision, "adamw")
         model = model.to(self.device)
         restore_tied_embeddings(model)
         return model
@@ -106,8 +113,11 @@ class LocalChessWorkerGroup:
     def generate_multi_turn_sequences(self, prompts):
         validate = prompts.meta_info.get("validate", False)
         version = self.version if validate else max(0, self.version - self.lag)
-        if self.lag:
-            self.rollout.module.load_state_dict(self.snapshots[version])
+        if self.separate_behavior and self._loaded_behavior_version != version:
+            state = self.model.state_dict() if validate or not self.lag else self.snapshots[version]
+            self._loaded_behavior_version = None  # A failed load can copy some parameters.
+            self.rollout.module.load_state_dict(state)
+            self._loaded_behavior_version = version
         if validate:
             generator = self.rollout.generator
             training_rng = generator.get_state()
@@ -123,8 +133,12 @@ class LocalChessWorkerGroup:
         return output
 
     def _log_prob(self, data, actor, *, reference):
+        micro_batch = self.micro_batch
+        if self.device.type == "cuda":
+            config = self.config.ref if reference else self.config.rollout
+            micro_batch = config.get("log_prob_micro_batch_size_per_gpu") or micro_batch
         data.meta_info.update(
-            micro_batch_size=self.micro_batch, use_dynamic_bsz=False, temperature=self.config.rollout.temperature,
+            micro_batch_size=micro_batch, use_dynamic_bsz=False, temperature=self.config.rollout.temperature,
         )
         log_prob, entropy, _ = actor.compute_log_prob(data, calculate_entropy=not reference)
         key = "ref_log_prob" if reference else "old_log_probs"
@@ -176,6 +190,7 @@ class LocalChessWorkerGroup:
         path.mkdir(parents=True, exist_ok=True)
         state = {
             "version": self.version, "lag": self.lag, "precision": self.config.model.forward_precision,
+            "rollout_precision": self.rollout_precision,
             "model": self._model_state(), "snapshots": self.snapshots,
             "rollout_rng": self.rollout.generator.get_state(),
             "validation_rng": self.validation_rng,
@@ -189,8 +204,10 @@ class LocalChessWorkerGroup:
 
     def load_checkpoint(self, local_path, del_local_after_load=False):
         state = torch.load(Path(local_path) / self.checkpoint_name, map_location="cpu", weights_only=True)
-        if state["lag"] != self.lag or state["precision"] != self.config.model.forward_precision:
+        if (state["lag"] != self.lag or state["precision"] != self.config.model.forward_precision
+                or state.get("rollout_precision", state["precision"]) != self.rollout_precision):
             raise ValueError("Checkpoint precision or lag differs from the configured run")
+        self._loaded_behavior_version = None
         self.version = state["version"]
         self.snapshots = state["snapshots"]
         if self.lag and set(self.snapshots) != set(range(max(0, self.version - self.lag), self.version + 1)):

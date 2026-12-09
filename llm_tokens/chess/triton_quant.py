@@ -101,10 +101,16 @@ def _nvfp4_act_kernel(
     tl.store(out_ptr + row * stride_om + col_offs, decoded.to(tl.bfloat16), mask=mask)
 
 
+def _token_rows(value):
+    """K is contiguous in the kernel. Split projections may have gaps between rows."""
+    rows = value.reshape(-1, value.shape[-1])
+    return rows if rows.stride(-1) == 1 else rows.contiguous()
+
+
 def quantize_activation_triton(value: torch.Tensor, mode: str) -> torch.Tensor:
     """Fused single-kernel activation quantization for CUDA tensors."""
     orig_shape = value.shape
-    tokens = value.reshape(-1, orig_shape[-1]).contiguous()
+    tokens = _token_rows(value)
     M, K = tokens.shape
     out = torch.empty((M, K), device=tokens.device, dtype=torch.bfloat16)
     if M == 0:
@@ -153,7 +159,7 @@ def quantize_activation_triton_op(value: torch.Tensor, mode: str) -> torch.Tenso
 
 @quantize_activation_triton_op.register_fake
 def _quantize_activation_triton_fake(value: torch.Tensor, mode: str) -> torch.Tensor:
-    return torch.empty_like(value, dtype=torch.bfloat16)
+    return value.new_empty(value.shape, dtype=torch.bfloat16)
 
 
 @triton.jit
@@ -257,8 +263,8 @@ def _rmsnorm_nvfp4_kernel(
 def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Fused SwiGLU + NVFP4 quantization returning (act_bf16, q_act_bf16)."""
     orig_shape = gate.shape
-    g = gate.reshape(-1, orig_shape[-1]).contiguous()
-    u = up.reshape(-1, orig_shape[-1]).contiguous()
+    g = _token_rows(gate)
+    u = _token_rows(up)
     M, K = g.shape
     if K % 16 != 0:
         raise ValueError("NVFP4 projection K must be divisible by 16")
@@ -279,7 +285,7 @@ def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Ten
 def rmsnorm_nvfp4_triton(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
     """Fused RMSNorm + NVFP4 quantization returning (y_bf16, q_y_bf16)."""
     orig_shape = x.shape
-    x_2d = x.reshape(-1, orig_shape[-1]).contiguous()
+    x_2d = _token_rows(x)
     w = weight.contiguous()
     M, K = x_2d.shape
     if K % 16 != 0:
@@ -305,7 +311,7 @@ def swiglu_nvfp4_triton_op(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.
 
 @swiglu_nvfp4_triton_op.register_fake
 def _swiglu_nvfp4_triton_fake(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    return torch.empty_like(gate, dtype=torch.bfloat16), torch.empty_like(gate, dtype=torch.bfloat16)
+    return gate.new_empty(gate.shape, dtype=torch.bfloat16), gate.new_empty(gate.shape, dtype=torch.bfloat16)
 
 
 @torch.library.custom_op("chess_precision::rmsnorm_nvfp4_triton", mutates_args=(), device_types="cuda")
@@ -315,4 +321,4 @@ def rmsnorm_nvfp4_triton_op(x: torch.Tensor, weight: torch.Tensor, eps: float) -
 
 @rmsnorm_nvfp4_triton_op.register_fake
 def _rmsnorm_nvfp4_triton_fake(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
-    return torch.empty_like(x, dtype=torch.bfloat16), torch.empty_like(x, dtype=torch.bfloat16)
+    return x.new_empty(x.shape, dtype=torch.bfloat16), x.new_empty(x.shape, dtype=torch.bfloat16)

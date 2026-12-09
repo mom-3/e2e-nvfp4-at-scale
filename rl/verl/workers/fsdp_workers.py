@@ -266,7 +266,7 @@ def _build_dataproto(
 class _SampleState:
     """Tracks the rolling context and accumulated output for one sample."""
 
-    def __init__(self, prompt_ids: list[int], env_replies=None):
+    def __init__(self, prompt_ids: list[int], env_replies=None, *, collect_logprobs=True):
         self.ctx: list[int] = list(prompt_ids)   # full context fed to the model each round
         self.response_tokens: list[int] = []      # final response (model + env tokens)
         self.policy_mask: list[int] = []          # 1=model token, 0=env token
@@ -275,7 +275,7 @@ class _SampleState:
         self.finished: bool = False
         self.prompt_token_count: int = len(prompt_ids)  # prompt size in tokens
         self.env_replies_used: list = []          # env reply texts actually consumed
-        self.response_logprobs: list[float] = []  # rollout log-prob per response token (0.0 for env tokens)
+        self.response_logprobs: list[float] | None = [] if collect_logprobs else None
         # Pre-recorded env replies queue; popped one-by-one each env call
         if isinstance(env_replies, list):
             self.env_replies: list = list(env_replies)
@@ -289,6 +289,8 @@ class _SampleState:
         self.response_tokens.extend(tokens)
         self.policy_mask.extend([1] * len(tokens))
         self.n_model_tokens += len(tokens)
+        if self.response_logprobs is None:
+            return
         if logprobs is None:
             # Not collected. NaN, so _rollout_log_probs_tensor rejects it if collection was expected.
             self.response_logprobs.extend([float("nan")] * len(tokens))
@@ -300,7 +302,8 @@ class _SampleState:
         self.ctx.extend(tokens)
         self.response_tokens.extend(tokens)
         self.policy_mask.extend([0] * len(tokens))
-        self.response_logprobs.extend([0.0] * len(tokens))  # masked out of the loss
+        if self.response_logprobs is not None:
+            self.response_logprobs.extend([0.0] * len(tokens))  # masked out of the loss
         # env tokens do NOT count toward n_model_tokens
     
 
@@ -1080,7 +1083,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
             raw_env_replies = prompts.non_tensor_batch.get("env_replies", None)
             states = [
-                _SampleState(ids, env_replies=raw_env_replies[i] if raw_env_replies is not None else None)
+                _SampleState(ids, env_replies=raw_env_replies[i] if raw_env_replies is not None else None,
+                             collect_logprobs=collect_logprobs)
                 for i, ids in enumerate(prompt_ids_list)
             ]
 
@@ -1098,6 +1102,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             if raw_env_replies is not None:
                 all_replies = [r for replies in raw_env_replies if replies for r in (replies if isinstance(replies, list) else [replies])]
                 if all_replies:
+                    all_replies = list(dict.fromkeys(all_replies))
                     encoded = self.tokenizer(all_replies, add_special_tokens=False).input_ids
                     for text, ids in zip(all_replies, encoded):
                         _tok_cache[text] = ids
@@ -1128,7 +1133,12 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                         dp_active.meta_info.update(validate=True, do_sample=prompts.meta_info.get("do_sample", True))
 
                     # Per-round token budget: respect both round cap and remaining global budget
-                    round_tokens = max_model_tokens - min(s.n_model_tokens for s in active_states)
+                    remaining_tokens = [max_model_tokens - s.n_model_tokens for s in active_states]
+                    round_tokens = max(remaining_tokens)
+                    if getattr(self.rollout, "supports_row_token_limits", False):
+                        dp_active.batch["response_token_limit"] = torch.tensor(
+                            remaining_tokens, device=host_device, dtype=torch.long,
+                        )
 
                     seg_kwargs = {
                         **base_kwargs,
@@ -1241,10 +1251,10 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             # Synchronize resp_len across DP workers so all shards pad to the
             # same length — otherwise DataProto.concat fails on dim-1 mismatch.
             device = prompts.batch["input_ids"].device
-            resp_len_tensor = torch.tensor(resp_len, dtype=torch.long, device=device)
             if dist.is_initialized():
+                resp_len_tensor = torch.tensor(resp_len, dtype=torch.long, device=device)
                 dist.all_reduce(resp_len_tensor, op=dist.ReduceOp.MAX)
-            resp_len = int(resp_len_tensor.item())
+                resp_len = int(resp_len_tensor.item())
             resp_len = max(resp_len, self.config.rollout.get("xla_response_pad", 0))
             # Pad responses and policy masks (right-pad is fine here — these are outputs, not inputs)
 
@@ -1273,11 +1283,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
             # 4. pads appear only at the end (right-pad contract)
             #    once we see a pad, everything after must also be pad
-            for i, s in enumerate(states):
-                resp_len_i = len(s.response_tokens)
-                if resp_len_i < resp_len:
-                    assert (responses[i, resp_len_i:] == pad_id).all(), \
-                        f"sample {i}: non-pad token found after sequence end (right-pad violated)"
+            assert ((responses == pad_id) | response_mask.bool()).all(), "non-pad token after sequence end"
 
             # 5. policy_mask values are binary (0 or 1 only)
             assert ((policy_mask == 0) | (policy_mask == 1)).all(), \
@@ -1290,10 +1296,8 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             # 7. env tokens exist only where response_mask=1 and policy_mask=0
             env_mask = response_mask & ~policy_mask
             n_env = env_mask.sum(dim=-1)
-            for i, s in enumerate(states):
-                expected_env = len(s.response_tokens) - sum(s.policy_mask)
-                assert n_env[i].item() == expected_env, \
-                    f"sample {i}: env token count mismatch — tensor={n_env[i].item()}, state={expected_env}"
+            expected_env = [len(state.response_tokens) - sum(state.policy_mask) for state in states]
+            assert torch.equal(n_env, n_env.new_tensor(expected_env)), "env token count mismatch"
             # ------------------------------------------------------------------
 
             # Stitch prompt + response

@@ -2,7 +2,9 @@
 
 import argparse
 from collections import defaultdict
+import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -21,7 +23,7 @@ from verl.trainer.ppo.reward import load_reward_manager
 from verl.utils import hf_tokenizer
 from verl.utils.dataset.rl_dataset import collate_fn
 from verl.workers.fsdp_workers import ActorRolloutRefWorker
-from verl.workers.local_chess_workers import LocalRolloutContext
+from verl.workers.local_chess_workers import LocalRolloutContext, rollout_forward_precision
 from verl.workers.rollout.hf_rollout import CUDATurnRollout
 
 
@@ -35,7 +37,7 @@ class BenchmarkPolicy:
         self.config = config
         self.tokenizer = tokenizer
         self.generation_config = model.generation_config
-        self.rollout = CUDATurnRollout(model, config.rollout)
+        self.rollout = CUDATurnRollout(model, config.rollout, collect_log_probs=False)
         self.rollout_sharding_manager = LocalRolloutContext()
 
 
@@ -47,23 +49,38 @@ def benchmark_files(directory):
         yield tier, files[0]
 
 
-@torch.no_grad()
-def evaluate(config, checkpoint, directory, batch_size, seed):
-    actor_config = config.actor_rollout_ref
-    config.custom_reward_function.path = str(Path(__file__).resolve().parents[2] / "rl/verl/reward_function_multiturn.py")
-    model_path = actor_config.model.path
-    state = torch.load(checkpoint / "actor/learner.pt", map_location="cpu", weights_only=True, mmap=True)
-    step = int(checkpoint.name.removeprefix("global_step_"))
-    if state["version"] != step or state["precision"] != actor_config.model.forward_precision:
-        raise ValueError("Checkpoint step or precision differs from the evaluation configuration")
+def file_stamp(path):
+    stat = path.stat()
+    return str(path), stat.st_size, stat.st_mtime_ns
 
+
+def save_progress(path, identity, groups, generator):
+    staged = path.with_suffix(".tmp")
+    torch.save({"identity": identity, "groups": dict(groups), "rng": generator.get_state()}, staged)
+    staged.replace(path)
+
+
+@torch.no_grad()
+def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None, progress_path=None):
+    actor_config = config.actor_rollout_ref
+    rollout_precision = rollout_forward_precision(actor_config)
+    config.custom_reward_function.path = str(Path(__file__).resolve().parents[2] / "rl/verl/reward_function_multiturn.py")
+    model_path = str(sft_export) if sft_export is not None else actor_config.model.path
     tokenizer = hf_tokenizer(model_path, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(model_path, dtype=torch.float32, attn_implementation="sdpa")
-    model.load_state_dict(state["model"])
-    lag = state["lag"]
-    del state
+    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.float32, attn_implementation="sdpa")
+    step, lag = 0, None
+    if checkpoint is not None:
+        weights = checkpoint / "actor/learner.pt"
+        state = torch.load(weights, map_location="cpu", weights_only=True, mmap=True)
+        step = int(checkpoint.name.removeprefix("global_step_"))
+        if (state["version"] != step or state["precision"] != actor_config.model.forward_precision
+                or state.get("rollout_precision", state["precision"]) != rollout_precision):
+            raise ValueError("Checkpoint step or precision differs from the evaluation configuration")
+        model.load_state_dict(state["model"])
+        lag = state["lag"]
+        del state
     require_finite(model.named_parameters(), step=step, phase="full_benchmark_checkpoint")
-    prepare_training_model(model, actor_config.model.forward_precision, "adamw")
+    prepare_training_model(model, rollout_precision, "adamw")
     model.to("cuda").eval()
     actor_config.rollout.calculate_log_probs = False
     actor_config.rollout.seed = seed
@@ -80,13 +97,40 @@ def evaluate(config, checkpoint, directory, batch_size, seed):
     groups = defaultdict(list)
     inputs = {}
     samples = 8
-    for tier, path in benchmark_files(directory):
+    files = list(benchmark_files(directory))
+    identity = None
+    generator = policy.rollout.generator
+    if progress_path is not None:
+        model_files = [weights] if checkpoint is not None else sorted(
+            path for path in sft_export.iterdir() if path.is_file()
+        )
+        identity = {
+            "version": 1, "seed": seed, "batch_size": batch_size, "samples": samples,
+            "config": hashlib.sha256(OmegaConf.to_yaml(config).encode()).hexdigest(),
+            "input_files": [file_stamp(path) for path in model_files] + [
+                file_stamp(path) for _, path in files
+            ],
+        }
+        if progress_path.exists():
+            saved = torch.load(progress_path, map_location="cpu", weights_only=True)
+            if saved["identity"] != identity:
+                raise ValueError(f"Benchmark progress belongs to a different evaluation at {progress_path}")
+            groups.update(saved["groups"])
+            generator.set_state(saved["rng"])
+            print(f"FULL_BENCHMARK_RESUME puzzles={sum(map(len, groups.values()))}", flush=True)
+
+    for tier, path in files:
         dataset = create_rl_dataset(str(path), config.data, tokenizer, None)
         expected = pq.ParquetFile(path).metadata.num_rows
         if expected == 0 or len(dataset) != expected:
             raise ValueError(f"{tier}: expected all {expected} benchmark rows, got {len(dataset)}")
         inputs[tier] = {"file": path.name, "puzzles": expected}
-        for batch in DataLoader(dataset, batch_size=batch_size, collate_fn=collate_fn):
+        for index, batch in enumerate(DataLoader(dataset, batch_size=batch_size, collate_fn=collate_fn)):
+            start = index * batch_size
+            if min(start + batch_size, expected) <= len(groups[tier]):
+                continue
+            if start != len(groups[tier]):
+                raise ValueError(f"{tier}: progress ends mid-batch")
             data = DataProto.from_single_dict(batch).repeat(repeat_times=samples, interleave=True)
             metadata_keys = [key for key in ("raw_prompt_ids", "env_replies") if key in data.non_tensor_batch]
             prompts = data.pop(
@@ -100,35 +144,49 @@ def evaluate(config, checkpoint, directory, batch_size, seed):
             if not ((scores == 0) | (scores == 1)).all():
                 raise ValueError(f"{tier}: expected binary puzzle rewards")
             groups[tier].extend(scores.reshape(-1, samples).tolist())
+            if progress_path is not None:
+                save_progress(progress_path, identity, groups, generator)
         if len(groups[tier]) != expected:
             raise ValueError(f"{tier}: scored {len(groups[tier])} of {expected} puzzles")
         print(f"FULL_BENCHMARK tier={tier} puzzles={expected}", flush=True)
     return {
         "checkpoint_step": step, "precision": actor_config.model.forward_precision, "lag": lag,
+        "rollout_precision": rollout_precision,
+        "batch_size": batch_size, "response_length": actor_config.rollout.response_length,
+        "max_model_len": actor_config.rollout.max_model_len,
         "seed": seed, "samples_per_puzzle": samples, "benchmark": inputs, "metrics": tier_metrics(groups),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--checkpoint", type=Path)
+    source.add_argument("--sft-export", type=Path, help="Hugging Face model export to score at step 0")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--benchmark-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--gcs-output")
-    parser.add_argument("--step", type=int, default=160)
+    parser.add_argument("--step", type=int, help="Expected step (default: 160 for GRPO, 0 for SFT)")
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    if args.checkpoint.name != f"global_step_{args.step}":
-        parser.error(f"expected a global_step_{args.step} checkpoint")
+    step = args.step if args.step is not None else (0 if args.sft_export is not None else 160)
+    if args.checkpoint is not None and args.checkpoint.name != f"global_step_{step}":
+        parser.error(f"expected a global_step_{step} checkpoint")
+    if args.sft_export is not None and (step != 0 or not (args.sft_export / "config.json").is_file()):
+        parser.error("--sft-export requires a Hugging Face export directory at step 0")
     if args.batch_size < 1:
         parser.error("--batch-size must be positive")
 
     config = OmegaConf.load(args.config)
     OmegaConf.resolve(config)
-    output = evaluate(config, args.checkpoint, args.benchmark_dir, args.batch_size, args.seed)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    progress_path = args.output.with_suffix(".progress.pt") if os.environ.get("GRPO_MODEL_ARCHIVE") == "sft-long.tar" else None
+    output = evaluate(
+        config, args.checkpoint, args.benchmark_dir, args.batch_size, args.seed,
+        sft_export=args.sft_export, progress_path=progress_path,
+    )
     staged = args.output.with_suffix(".tmp")
     staged.write_text(json.dumps(output, indent=2, sort_keys=True, allow_nan=False) + "\n")
     staged.replace(args.output)
@@ -136,6 +194,8 @@ def main():
         subprocess.run(
             ["gcloud", "storage", "cp", "--if-generation-match=0", str(args.output), args.gcs_output], check=True,
         )
+    if progress_path is not None:
+        progress_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
