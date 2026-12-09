@@ -138,6 +138,17 @@ def build_scheduler(
             return max(eta_min_ratio, 1.0 - progress * (1.0 - eta_min_ratio))
         return LambdaLR(optimizer, _warmup_lambda(warmup_steps, after), last_epoch=last_epoch)
 
+    if name in ("1-sqrt", "sqrt_decay", "one_minus_sqrt"):
+        # 1 - sqrt(x) cooldown decay to eta_min (Hägele et al. 2024 WSD)
+        base_lr = optimizer.param_groups[0]['lr']
+        eta_min_ratio = eta_min / base_lr if base_lr > 0 else 0.0
+        def after(step: int) -> float:
+            remain = max(0, T - warmup_steps)
+            if remain == 0: return 1.0
+            progress = min(step, remain) / float(remain)
+            return max(eta_min_ratio, eta_min_ratio + (1.0 - eta_min_ratio) * (1.0 - math.sqrt(progress)))
+        return LambdaLR(optimizer, _warmup_lambda(warmup_steps, after), last_epoch=last_epoch)
+
     if name in ("cosine", "cosine_warmup"):
         if warmup_steps <= 0 and name == "cosine":
             return CosineAnnealingLR(optimizer, T_max=T, eta_min=eta_min, last_epoch=last_epoch)
