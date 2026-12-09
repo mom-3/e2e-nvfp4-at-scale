@@ -1,0 +1,32 @@
+{
+  "dataset": "gs://memorylayers/neon-chess-h100-50m/20261204/shared-cot-long.tar",
+  "recipe": {
+    "epochs": 3,
+    "lr": 3e-4,
+    "block_size": 3072,
+    "cot_field": "cot_by_method.trajectory_sep.cot_format_no_labels",
+    "cot_type": "trajectory_sep_no_labels",
+    "nvfp4_precision": "forward=nvfp4, backward=bf16",
+    "bf16_precision": "bf16"
+  },
+  "checkpoints": [
+    {"name": "10m_0.92B_nvfp4", "size": "10m", "precision": "nvfp4", "pretrain_val_loss": 0.6890, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_0.92B_nvfp4/sft_final.tar"},
+    {"name": "10m_2.76B_nvfp4", "size": "10m", "precision": "nvfp4", "pretrain_val_loss": 0.6167, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_2.76B_nvfp4/sft_final.tar"},
+    {"name": "10m_9.2B_nvfp4",  "size": "10m", "precision": "nvfp4", "pretrain_val_loss": 0.5885, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_9.2B_nvfp4/sft_final.tar"},
+    {"name": "20m_1.1B_nvfp4",  "size": "20m", "precision": "nvfp4", "pretrain_val_loss": 0.6443, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_1.1B_nvfp4/sft_final.tar"},
+    {"name": "20m_3.3B_nvfp4",  "size": "20m", "precision": "nvfp4", "pretrain_val_loss": 0.5854, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_3.3B_nvfp4/sft_final.tar"},
+    {"name": "20m_11B_nvfp4",   "size": "20m", "precision": "nvfp4", "pretrain_val_loss": 0.5571, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_11B_nvfp4/sft_final.tar"},
+    {"name": "50m_0.92B_nvfp4", "size": "50m", "precision": "nvfp4", "pretrain_val_loss": 0.6040, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_0.92B_nvfp4/sft_final.tar"},
+    {"name": "50m_2.76B_nvfp4", "size": "50m", "precision": "nvfp4", "pretrain_val_loss": 0.5374, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_2.76B_nvfp4/sft_final.tar"},
+    {"name": "50m_9.2B_nvfp4",  "size": "50m", "precision": "nvfp4", "pretrain_val_loss": 0.5087, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_9.2B_nvfp4/sft_final.tar"},
+    {"name": "10m_0.92B_bf16",  "size": "10m", "precision": "bf16",  "pretrain_val_loss": 0.6959, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_0.92B_bf16/sft_final.tar"},
+    {"name": "10m_2.7B_bf16",   "size": "10m", "precision": "bf16",  "pretrain_val_loss": 0.6214, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_2.7B_bf16/sft_final.tar"},
+    {"name": "10m_9.2B_bf16",   "size": "10m", "precision": "bf16",  "pretrain_val_loss": 0.5765, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_9.2B_bf16/sft_final.tar"},
+    {"name": "20m_1.6B_bf16",   "size": "20m", "precision": "bf16",  "pretrain_val_loss": 0.6297, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_1.6B_bf16/sft_final.tar"},
+    {"name": "20m_2.6B_bf16",   "size": "20m", "precision": "bf16",  "pretrain_val_loss": 0.5995, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_2.6B_bf16/sft_final.tar"},
+    {"name": "20m_11B_bf16",    "size": "20m", "precision": "bf16",  "pretrain_val_loss": 0.5512, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_11B_bf16/sft_final.tar"},
+    {"name": "50m_0.69B_bf16",  "size": "50m", "precision": "bf16",  "pretrain_val_loss": 0.6452, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_0.69B_bf16/sft_final.tar"},
+    {"name": "50m_2.3B_bf16",   "size": "50m", "precision": "bf16",  "pretrain_val_loss": 0.5566, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_2.3B_bf16/sft_final.tar"},
+    {"name": "50m_9.2B_bf16",   "size": "50m", "precision": "bf16",  "pretrain_val_loss": 0.5093, "gcs_uri": "gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_9.2B_bf16/sft_final.tar"}
+  ]
+}
