@@ -1,0 +1,6 @@
+branch,terminal_step,global_tokens_per_step,eval_shards,archive
+5m-nvfp4,14828,524288,raw.45997.npy raw.45998.npy,wsd-pretrain/neon-wsd-5m-nvfp4/final.tar
+10m-nvfp4,14786,524288,raw.45997.npy raw.45998.npy,wsd-pretrain/neon-wsd-10m-nvfp4/final.tar
+20m-nvfp4-4x,20832,524288,raw.45997.npy raw.45998.npy,wsd-pretrain/neon-wsd-20m-nvfp4-4x/final.tar
+50m-nvfp4-4x,17547,524288,raw.45997.npy raw.45998.npy,wsd-pretrain/neon-wsd-50m-nvfp4-4x/final.tar
+10m-bf16-check,1754,524288,raw.10733.npy raw.10734.npy,wsd-pretrain/neon-wsd-10m-bf16-check/final.tar
