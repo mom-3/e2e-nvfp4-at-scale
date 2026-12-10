@@ -214,8 +214,9 @@ def main():
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7, ncol=2)
 
-    # (b) Local RL Slope B vs log10(T)
+    # (b) Local RL Slope B vs log10(T) + linear trend lines
     ax = axes[0, 1]
+    t_grid = np.linspace(8.8, 10.15, 100)
     for prec in ("bf16", "nvfp4"):
         sub = [r for r in runs if r["precision"] == prec]
         for sz in ("10m", "20m", "50m"):
@@ -223,28 +224,41 @@ def main():
             ax.scatter([math.log10(r["T"]) for r in s2], [r["B"] * 100 for r in s2],
                        c=colors[prec], marker=markers[sz], s=60, alpha=0.85,
                        label=f"{prec.upper()} {sz.upper()}")
+        xs_t = np.array([math.log10(r["T"]) for r in sub])
+        ys_b = np.array([r["B"] * 100 for r in sub])
+        m_b, b_b = np.polyfit(xs_t, ys_b, 1)
+        ax.plot(t_grid, m_b * t_grid + b_b, c=colors[prec], lw=2, linestyle="--",
+                label=f"{prec.upper()} trend ({m_b:+.2f} pp/dec)")
+    ax.axhline(0.0, color="gray", lw=1, ls=":")
     ax.set_xlabel("Pretraining Tokens $\\log_{10} T$")
     ax.set_ylabel("Local RL Slope $B_{N,T}$ (pp / decade)")
     ax.set_title("(b) RL Learning Slope $g(N, T)$")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7, ncol=2)
 
-    # (c) 10M & 20M Sigmoid Ceiling A_inf vs L_pt
+    # (c) 10M & 20M Sigmoid Ceiling A_inf vs L_pt + linear trend lines
     ax = axes[1, 0]
+    L_sub = np.linspace(0.54, 0.70, 100)
     for prec in ("bf16", "nvfp4"):
         sub = [r for r in runs if r["precision"] == prec and r["A_inf"] is not None]
         for sz in ("10m", "20m"):
             s2 = [r for r in sub if r["size"] == sz]
             ax.scatter([r["L_pt"] for r in s2], [r["A_inf"] * 100 for r in s2],
                        c=colors[prec], marker=markers[sz], s=70, alpha=0.85,
-                       label=f"{prec.upper()} {sz.upper()} $A_\\infty$")
+                       label=f"{prec.upper()} {sz.upper()}")
+        xs_l = np.array([r["L_pt"] for r in sub])
+        ys_a = np.array([r["A_inf"] * 100 for r in sub])
+        m_a, b_a = np.polyfit(xs_l, ys_a, 1)
+        r2_a = 1.0 - np.sum((ys_a - (m_a * xs_l + b_a)) ** 2) / np.sum((ys_a - ys_a.mean()) ** 2)
+        ax.plot(L_sub, m_a * L_sub + b_a, c=colors[prec], lw=2,
+                label=f"{prec.upper()} $A_\\infty$ fit ($R^2$={r2_a:.2f})")
     ax.set_xlabel("Pretraining Val Loss $L_{\\mathrm{pt}}$")
     ax.set_ylabel("Fitted Sigmoid Ceiling $A_\\infty$ (B3–B4 %)")
     ax.set_title("(c) 10M/20M Sigmoid Ceiling (Slope vs Ceiling Penalty)")
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=7, ncol=2)
 
-    # (d) Final B3-B4 Pass@1 vs L_pt (from full 1,484-puzzle eval)
+    # (d) Final B3-B4 Pass@1 vs L_pt + exponential fits
     ax = axes[1, 1]
     for prec in ("bf16", "nvfp4"):
         sub = [r for r in runs if r["precision"] == prec]
@@ -253,6 +267,11 @@ def main():
             ax.scatter([r["L_pt"] for r in s2], [r["final_b3b4_p1"] * 100 for r in s2],
                        c=colors[prec], marker=markers[sz], s=60, alpha=0.85,
                        label=f"{prec.upper()} {sz.upper()}")
+        xs_l = np.array([r["L_pt"] for r in sub])
+        ys_fin = np.array([r["final_b3b4_p1"] for r in sub])
+        popt_fin, r2_fin, _ = fit_offset_exp(xs_l, ys_fin)
+        ax.plot(L_grid, (popt_fin[0] + popt_fin[1] * np.exp(-popt_fin[2] * L_grid)) * 100,
+                c=colors[prec], lw=2, label=f"{prec.upper()} fit ($R^2$={r2_fin:.2f})")
     ax.set_xlabel("Pretraining Val Loss $L_{\\mathrm{pt}}$")
     ax.set_ylabel("Final B3–B4 Pass@1 (%, n=8)")
     ax.set_title("(d) Final Post-RL B3–B4 Performance")
