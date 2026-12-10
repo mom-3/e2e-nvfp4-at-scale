@@ -16,6 +16,7 @@ from transformers import AutoModelForCausalLM
 
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
+from llm_tokens.chess.rope import assert_rotary_config
 from verl import DataProto
 from verl.trainer.main_ppo import create_rl_dataset
 from verl.trainer.ppo.chess_diagnostics import TIERS, tier_metrics
@@ -68,19 +69,23 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
     model_path = str(sft_export) if sft_export is not None else actor_config.model.path
     tokenizer = hf_tokenizer(model_path, trust_remote_code=True)
     model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.float32, attn_implementation="sdpa")
+    if actor_config.model.get("rope_theta") is not None:
+        assert_rotary_config(model, actor_config.model.rope_theta)
     step, lag = 0, None
     if checkpoint is not None:
         weights = checkpoint / "actor/learner.pt"
         state = torch.load(weights, map_location="cpu", weights_only=True, mmap=True)
         step = int(checkpoint.name.removeprefix("global_step_"))
-        if (state["version"] != step or state["precision"] != actor_config.model.forward_precision
+        if (state["version"] != step or state["lag"] != actor_config.rollout.get("policy_lag", 0)
+                or state["precision"] != actor_config.model.forward_precision
                 or state.get("rollout_precision", state["precision"]) != rollout_precision):
             raise ValueError("Checkpoint step or precision differs from the evaluation configuration")
         model.load_state_dict(state["model"])
         lag = state["lag"]
         del state
     require_finite(model.named_parameters(), step=step, phase="full_benchmark_checkpoint")
-    prepare_training_model(model, rollout_precision, "adamw")
+    prepare_training_model(model, rollout_precision, "adamw",
+                           backward_mode=actor_config.model.get("backward_precision", "fp32"))
     model.to("cuda").eval()
     actor_config.rollout.calculate_log_probs = False
     actor_config.rollout.seed = seed

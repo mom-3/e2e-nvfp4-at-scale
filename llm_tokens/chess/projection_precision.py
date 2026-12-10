@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 
-MODES = ("bf16", "e4m3", "nvfp4", "e4m6")
+MODES = ("bf16", "e4m3", "nvfp4", "nvfp4_w4a16", "e4m6")
 BACKWARD_MODES = ("fp32", "bf16", "mxfp8_sr", "nvfp4_sr")
 _E2M1_LEVELS = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
 _eager_cuda_quantizers = set()
@@ -70,6 +70,8 @@ def safe_scale(amax, maximum):
 
 
 def quantize_eager(value, mode, *, weight):
+    if mode == "nvfp4_w4a16":
+        mode = "nvfp4" if weight else "bf16"
     if mode == "bf16":
         return value.to(torch.bfloat16)
     value = value.float()
@@ -148,6 +150,8 @@ def _quantize_cuda(value, mode, weight):
 
 
 def quantize(value, mode, *, weight):
+    if mode == "nvfp4_w4a16":
+        mode = "nvfp4" if weight else "bf16"
     if (
         not weight and value.is_cuda and mode in ("nvfp4", "e4m3")
         and (mode == "e4m3" or value.shape[-1] <= 4096)
@@ -390,7 +394,7 @@ def install(model, mode, backward_mode="fp32"):
     act_cache = [None, None, None]  # [tensor_ref, key, quantized_tensor]
 
     def quantize_act_cached(activation):
-        if mode == "bf16":
+        if mode in ("bf16", "nvfp4_w4a16"):
             return activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
         if torch.compiler.is_compiling() or activation.is_inference():
             with torch.no_grad():
@@ -579,10 +583,10 @@ def install(model, mode, backward_mode="fp32"):
             count += 1
             leaves.append(module)
         if isinstance(module, Qwen3RMSNorm):
-            if leaf in ("input_layernorm", "post_attention_layernorm"):
+            if mode == "nvfp4" and leaf in ("input_layernorm", "post_attention_layernorm"):
                 module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
             module.register_forward_hook(bf16_output)
-        if isinstance(module, Qwen3MLP):
+        if isinstance(module, Qwen3MLP) and mode != "nvfp4_w4a16":
             module.forward = MethodType(make_fused_mlp_forward(module), module)
             groups.append((module, (module.gate_proj, module.up_proj), "_fused_gate_up_weight"))
         if isinstance(module, Qwen3Attention) and transformers.__version__ == "4.51.3":
@@ -593,6 +597,7 @@ def install(model, mode, backward_mode="fp32"):
     model.get_input_embeddings().register_forward_hook(bf16_output)
     model.get_output_embeddings().forward = MethodType(head, model.get_output_embeddings())
     model._projection_precision_mode = mode
+    model._projection_backward_precision = backward_mode
     packed_projs = {proj for _, projs, _ in groups for proj in projs}
     separate_projs = [proj for proj in leaves if proj not in packed_projs]
 

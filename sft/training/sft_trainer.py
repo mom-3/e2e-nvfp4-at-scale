@@ -26,6 +26,7 @@ from .sft_loss import SFTLoss
 from llm_tokens.chess.tokenizer_factory import init_tokenizer
 from llm_tokens.chess.numerics import ModuleFiniteTrace, require_finite, require_finite_flags
 from llm_tokens.chess.projection_precision import configure_xla, prepare_training_model
+from llm_tokens.chess.rope import assert_rotary_config, load_sft_config
 from llm_tokens.chess.xla_ops import causal_mask, expose_checkpoint_datasets, restore_tied_embeddings
 from .optim_sched import build_optimizer, build_scheduler
 from evaluation.example_evaluator import (
@@ -34,7 +35,7 @@ from evaluation.example_evaluator import (
 )
 from evaluation.multiturn_puzzle_evaluator import evaluate_multiturn_puzzle
 import torch
-from transformers import AutoConfig, AutoModelForCausalLM
+from transformers import AutoModelForCausalLM
 
 
 class SFTTrainer:
@@ -249,21 +250,7 @@ class SFTTrainer:
             # mismatch). Patching the config before instantiation means the model is
             # actually trained with the extended context, which can improve post-SFT
             # and downstream RL performance. Thanks to Jens Tuyls for spotting this.
-            hf_config = AutoConfig.from_pretrained(pretrained_model, trust_remote_code=True)
-            if "block_size" in self.mcfg and self.mcfg["block_size"] is not None:
-                bs = int(self.mcfg["block_size"])
-                if hasattr(hf_config, "max_position_embeddings"):
-                    original_max_pos = int(hf_config.max_position_embeddings)
-                    if bs > original_max_pos:
-                        self.acc.print(
-                            f"[SFT] Extending context {original_max_pos} -> {bs} via YaRN "
-                            f"(factor={bs / original_max_pos:.3f})"
-                        )
-                        hf_config.max_position_embeddings = bs
-                        hf_config.rope_scaling = {"type": "yarn", "factor": bs / original_max_pos,
-                            "original_max_position_embeddings": original_max_pos}
-                if hasattr(hf_config, "n_positions"):
-                    hf_config.n_positions = bs
+            hf_config = load_sft_config(pretrained_model, self.mcfg.get("block_size"))
 
             self.model = AutoModelForCausalLM.from_pretrained(
                 pretrained_model,
@@ -273,6 +260,9 @@ class SFTTrainer:
                 **({"attn_implementation": self.tcfg.attn_implementation}
                    if self.tcfg.get("attn_implementation") else {}),
             )
+
+            if self.mcfg.get("rope_theta") is not None:
+                assert_rotary_config(self.model, self.mcfg.rope_theta)
 
             # apply new tokenizer special token ids
             self.model.config.bos_token_id = self.tok.bos_id()
@@ -306,7 +296,11 @@ class SFTTrainer:
 
 
         if self.forward_precision:
-            prepare_training_model(self.model, self.forward_precision, self.tcfg.optimizer.name)
+            backward_precision = self.tcfg.get("backward_precision", "fp32")
+            prepare_training_model(self.model, self.forward_precision, self.tcfg.optimizer.name,
+                                   backward_mode=backward_precision)
+            assert self.model._projection_backward_precision == backward_precision
+            self.acc.print(f"[SFT] forward_precision={self.forward_precision} backward_precision={backward_precision}")
 
         # Optional: Compile model
         if self.tcfg.get("compile_model", False):

@@ -10,6 +10,7 @@ from transformers import AutoModelForCausalLM, get_scheduler
 
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
+from llm_tokens.chess.rope import assert_rotary_config
 from llm_tokens.chess.xla_ops import restore_tied_embeddings
 from verl import DataProto
 from verl.trainer.ppo.chess_diagnostics import relative_l2
@@ -88,7 +89,13 @@ class LocalChessWorkerGroup:
         )
         if check_checkpoint:
             require_finite(model.named_parameters(), step=0, phase="grpo_checkpoint")
-        prepare_training_model(model, precision or self.config.model.forward_precision, "adamw")
+        if self.config.model.get("rope_theta") is not None:
+            assert_rotary_config(model, self.config.model.rope_theta)
+        precision = precision or self.config.model.forward_precision
+        backward_precision = self.config.model.get("backward_precision", "fp32")
+        prepare_training_model(model, precision, "adamw", backward_mode=backward_precision)
+        assert model._projection_backward_precision == backward_precision
+        print(f"[GRPO] forward_precision={precision} backward_precision={backward_precision}", flush=True)
         model = model.to(self.device)
         restore_tied_embeddings(model)
         return model
@@ -154,9 +161,12 @@ class LocalChessWorkerGroup:
         return self._log_prob(data, self.actor, reference=False)
 
     def update_actor(self, data):
-        expected = max(0, self.version - self.lag)
-        if not np.all(data.non_tensor_batch["behavior_version"] == expected):
-            raise RuntimeError(f"Expected rollout version {expected}")
+        versions = data.non_tensor_batch["behavior_version"]
+        # A new learner has no negative-version history. Check every sampled
+        # row against the available policy age before changing the weights.
+        if not len(versions) or not np.all(self.version - versions == min(self.version, self.lag)):
+            raise RuntimeError(f"Incorrect behavior versions for learner {self.version}, lag {self.lag}")
+        behavior_version = int(versions[0])
         if len(data) != self.actor.config.ppo_mini_batch_size:
             raise ValueError("Lag requires one optimizer minibatch per rollout")
         self.actor.optimizer_updates = 0
@@ -176,9 +186,9 @@ class LocalChessWorkerGroup:
             ]
             metrics["actor/logit_drift_rel_l2"] = [relative_l2([(self._previous_logits, logits)])]
             self._previous_weights, self._previous_logits = state, logits
-        metrics["actor/policy_lag"] = [self.version - 1 - expected]
+        metrics["actor/policy_lag"] = [self.version - 1 - behavior_version]
         metrics["actor/learner_version"] = [self.version - 1]
-        metrics["actor/behavior_version"] = [expected]
+        metrics["actor/behavior_version"] = [behavior_version]
         return DataProto(meta_info={"metrics": metrics})
 
     def save_checkpoint(self, local_path, hdfs_path=None, global_step=0, max_ckpt_to_keep=None):
