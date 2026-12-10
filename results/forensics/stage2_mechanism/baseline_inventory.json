@@ -1,0 +1,58 @@
+{
+  "observed_utc_date": "2026-12-10",
+  "gcs_object_query": "gs://memorylayers/neon-chess-h100-50m/**",
+  "gcs_current_objects": 812,
+  "sha256_newline_terminated_sorted_urls": "0e9458f1ca37d86c3f4973bf2000eb62c892708e4be0f931736446f0e0284bc5",
+  "historical_sft_full_evals": [
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/bf16/full_eval.json",
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/e4m3/full_eval.json",
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/nvfp4/full_eval.json",
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/bf16/full_eval.json",
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/e4m3/full_eval.json",
+    "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/nvfp4/full_eval.json"
+  ],
+  "matching_sft_archives": 18,
+  "matching_sft_archive_member_basenames": {
+    "config.json": 306,
+    "generation_config.json": 306,
+    "latest": 18,
+    "model.safetensors": 360,
+    "optimizer.bin": 54,
+    "random_states_0.pkl": 54,
+    "scheduler.bin": 54,
+    "sft_cfg.yaml": 18,
+    "special_tokens_map.json": 306,
+    "tokenizer.py": 306,
+    "tokenizer_config.json": 306,
+    "training_state.json": 360,
+    "vocab.json": 306
+  },
+  "stage2_run_object_basenames": {
+    "complete.json": 16,
+    "config.yaml": 16,
+    "full_eval.json": 16,
+    "metrics.jsonl": 16,
+    "train.log": 16
+  },
+  "wandb_project": "johnzhang2366-columbia-university/e2e-nvfp4",
+  "wandb_run_count_by_group": {
+    "pretrain": 8,
+    "sft": 1,
+    "stage1-sync-rl": 20,
+    "stage2-async-lag": 16
+  },
+  "wandb_sft_run_id": "4y5b8mr1",
+  "wandb_sft_table_columns": [
+    "name",
+    "size",
+    "precision",
+    "L_pt",
+    "R0_b3b4_p1",
+    "final_b3b4_p1",
+    "final_overall_p1",
+    "R_ref",
+    "Slope_B",
+    "A_inf"
+  ],
+  "wandb_sft_table_rows": 18
+}

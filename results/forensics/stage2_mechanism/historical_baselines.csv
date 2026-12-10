@@ -1,0 +1,13 @@
+recipe,precision,lag,step,response_length,batch_size,b34_wins,b34_covered,source,sha256
+grpo-160,bf16,sft,0,,,641,214,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/bf16/full_eval.json,835c7a8765d2a0635b19e4bfe16a937343c457634d5febb3e9e81316bbcf4cf4
+grpo-160,bf16,0,160,,,624,203,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/bf16/lag-0/seed-42/full_eval.json,99b6dee8f8f5ad99303148733367d7e85feab5d98008f10932c4916e988408d7
+grpo-160,bf16,64,160,,,644,219,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/bf16/lag-64/seed-42/full_eval.json,43f02b0a41f0bcf267139cb93c95e6208c18fda9e8f2f0744d43aed36c218bfb
+grpo-160,nvfp4,sft,0,,,550,196,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/nvfp4/full_eval.json,e689ae71208fb56291483a438dbf0cec4d159e230c2d43912f011a50e743d299
+grpo-160,nvfp4,0,160,,,595,208,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/nvfp4/lag-0/seed-42/full_eval.json,02f33ce01ce32c2fe0fa661934ad0ce58173e63bd1e1cee168bae28ec874e498
+grpo-160,nvfp4,64,160,,,564,200,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/nvfp4/lag-64/seed-42/full_eval.json,daf3f74dd8d6f394d8eb89d4b5817f7f6a741f7e4ac9e5b49de2dc34a0845464
+grpo-long-160,bf16,sft,0,1024,32,373,191,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/bf16/full_eval.json,64b30b07ef76b9e766fe0b4ac9fc39261479829c187c2cd8cbcc2c3840c5a92f
+grpo-long-160,bf16,0,160,1024,32,440,166,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/bf16/lag-0/seed-42/full_eval.json,48bfc48bc261c3c022f9186f13cb62759aad7c6c6998f551a6d534aa4b46d703
+grpo-long-160,bf16,64,160,1024,32,415,183,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/bf16/lag-64/seed-42/full_eval.json,b76cf5b0cca59bef4c7db4ed5bc63f0fd18d00169ebde7343e5e79af81f15fd2
+grpo-long-160,nvfp4,sft,0,1024,32,221,120,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/nvfp4/full_eval.json,f56eb969e274d2375d2bd632ed7fe22e68e757408a0070079d3b2e17ebe5919c
+grpo-long-160,nvfp4,0,160,1024,32,370,153,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/nvfp4/lag-0/seed-42/full_eval.json,7656c911cbc9e3097663fb1019df165e85a8312a4d72772efa2ae915504bb6b9
+grpo-long-160,nvfp4,64,160,1024,32,290,157,gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/nvfp4/lag-64/seed-42/full_eval.json,64b928ef50d015eb303e3c8097cc8627e6e8b6bc72d75c244d2d2b8b4f7798ba
