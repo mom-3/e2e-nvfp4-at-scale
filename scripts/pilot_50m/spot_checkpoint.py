@@ -2,6 +2,7 @@
 import argparse
 import fcntl
 import json
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -81,8 +82,10 @@ def save(run, uri, lag):
         archive = pack(run, Path(staging), step, lag)
         if archive is None:
             return
+        # Composite uploads apply the destination generation precondition to new components.
+        env = {**os.environ, "CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED": "false"}
         subprocess.run(GCLOUD + ["cp", f"--if-generation-match={generation}",
-                                 f"--custom-metadata=step={step}", str(archive), uri], check=True)
+                                 f"--custom-metadata=step={step}", str(archive), uri], check=True, env=env)
         print(f"Published Spot checkpoint {step}", flush=True)
         receipt.write_text(str(step))
 
