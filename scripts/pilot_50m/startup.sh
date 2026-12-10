@@ -44,6 +44,12 @@ if ! command -v python >/dev/null; then
     export PATH="$WORK/bin:$PATH"
 fi
 if [[ ! -e env.ready ]]; then
+    # Triton builds its Python launcher on the first production forward pass.
+    if ! python -c 'import pathlib, sysconfig; assert (pathlib.Path(sysconfig.get_path("include")) / "Python.h").is_file()'; then
+        DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 install -y python3.10-dev
+    fi
+    # This image ships torchaudio 2.11 alongside torch 2.9. Chess needs no audio codec.
+    python -m pip uninstall -y torchaudio
     # Keep the image's CUDA build of torch when resolving training dependencies.
     python -c 'import torch; print("torch==" + torch.__version__)' > torch-constraint.txt
     python -m pip install --no-cache-dir -c torch-constraint.txt --retries 5 --timeout 30 \
