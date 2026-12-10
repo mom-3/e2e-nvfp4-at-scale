@@ -1,0 +1,140 @@
+{
+  "20m_bf16_lag16": {
+    "rounded_scalar_comparisons": 9696,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "635702fb3c2cc31d4839d6832e4b75cc4b36c1362d7dd19b52519fd7f0c52539"
+  },
+  "20m_nvfp4_lag16": {
+    "rounded_scalar_comparisons": 9696,
+    "restored_at": [
+      50,
+      150,
+      650
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "848ab09bca186f4decb2ac47e0aeb47a6beb4dd9c471a5a3de161caf0229f5f6"
+  },
+  "50m_bf16_lag16": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      500
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "1709dfd8b105aeb17c4bb5c9d0765d8b62b20acaf4a71894794bd0d8b6dd8f53"
+  },
+  "50m_bf16_lag2": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "92f3571ead295bb1659789750238c9e730aebf10f219fb459d88f39cafce2fce"
+  },
+  "50m_bf16_lag32": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "2e5081222328eb8c1495029cd60275ed273b64c44d629c68273dbe6b744b442e"
+  },
+  "50m_bf16_lag4": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      50
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "bf3158626ae909be4e5f1b01a95b8282261474a7bb1cb3552308e53210a7a2f3"
+  },
+  "50m_bf16_lag64": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "57c8a3d700e7415e64131b869006a94da1c9b276c7d88c4b02b725bc484717b1"
+  },
+  "50m_bf16_lag8": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      50
+    ],
+    "restarted_from_zero": 2,
+    "missing_dataloader_warnings": 0,
+    "sha256": "e77a8120d105278e85566cbb6c997fe1af7d268a109141410c91414bfea2f46c"
+  },
+  "50m_mismatch_lag0": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      50
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "45d9a06d2667e61cf5a00e60dcd12efd890f4729950769dc277427753c891cd8"
+  },
+  "50m_mismatch_lag4": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "5afe2d849778e3d5e85492c84fb37167f0a2cee80fa2a0c0c1f3529c0c8f6223"
+  },
+  "50m_nvfp4_lag16": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      150,
+      300
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "c2ec8a73a5d50f796ff7e88e64ff097a17282f15f9598f8d17ed94e6743f3cd6"
+  },
+  "50m_nvfp4_lag2": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      50,
+      50,
+      50,
+      300,
+      450
+    ],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "3803655df6a110e9e197e0d7f527a5f4de25ae865f9c9fc8c9bf3a56f21cc0b8"
+  },
+  "50m_nvfp4_lag32": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "009ab18cca7ef971d3a9649bb6cd7e80754507b0eae18e855edc745deab37a59"
+  },
+  "50m_nvfp4_lag4": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [
+      50,
+      200,
+      250,
+      600
+    ],
+    "restarted_from_zero": 2,
+    "missing_dataloader_warnings": 0,
+    "sha256": "3e5f7652251c00c30467fce3be71576545ba7398d342e622cbc3e519cbf1ed6b"
+  },
+  "50m_nvfp4_lag64": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 1,
+    "missing_dataloader_warnings": 0,
+    "sha256": "dccc776bf751030fe61fe2b9739d5e9e63fedb2f912344fdd7d8e861f1842058"
+  },
+  "50m_nvfp4_lag8": {
+    "rounded_scalar_comparisons": 7272,
+    "restored_at": [],
+    "restarted_from_zero": 0,
+    "missing_dataloader_warnings": 0,
+    "sha256": "569cbde407823e787b9685309f1db863fdf166e3c0e6bc492a711603473998bf"
+  }
+}
