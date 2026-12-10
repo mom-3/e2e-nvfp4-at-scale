@@ -36,6 +36,34 @@ def relative_l2(pairs):
     return math.sqrt(squared_delta) / max(math.sqrt(squared_base), 1e-12)
 
 
+def signed_ratio_metrics(log_ratios, advantages, low, high, dual):
+    """Token fractions conditional on advantage sign, on the actual sampled actions."""
+    output = {}
+    for label, eligible in (("positive", advantages > 0), ("negative", advantages < 0)):
+        values = log_ratios[eligible].double()
+        prefix = f"rollout_corr/{label}_"
+        output[prefix + "tokens"] = values.numel()
+        if values.numel():
+            cutoff = math.log1p(high) if label == "positive" else (math.log1p(-low) if low < 1 else -math.inf)
+            gated = values > cutoff if label == "positive" else values < cutoff
+            output[prefix + "ppo_gate_fraction"] = gated.double().mean().item()
+            output[prefix + "tis2_cap_fraction"] = (values > math.log(2)).double().mean().item()
+            if label == "negative":
+                output[prefix + "dual_gate_fraction"] = (values > math.log(dual)).double().mean().item()
+    return output
+
+
+def group_reward_metrics(rewards, uids):
+    """Equal-prompt variance (sample denominator) and flat binary-reward groups."""
+    groups = {}
+    for uid, reward in zip(uids, rewards.detach().cpu().tolist(), strict=True):
+        groups.setdefault(uid, []).append(reward)
+    variances = [torch.tensor(group, dtype=torch.float64).var(unbiased=len(group) > 1).item()
+                 for group in groups.values()]
+    return {"rollout_corr/group_reward_variance": sum(variances) / len(variances),
+            "rollout_corr/flat_reward_group_fraction": variances.count(0.0) / len(variances)}
+
+
 def tier_metrics(groups):
     metrics = {}
     overall = [group for tier in TIERS for group in groups.get(tier, [])]

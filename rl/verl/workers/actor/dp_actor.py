@@ -29,7 +29,7 @@ from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 
 import verl.utils.torch_functional as verl_F
 from verl import DataProto
-from verl.trainer.ppo.core_algos import agg_loss, compute_policy_loss, get_policy_loss_fn, kl_penalty
+from verl.trainer.ppo.core_algos import agg_loss, compute_policy_loss, get_policy_loss_fn, kl_penalty, tis2_centered_score
 from verl.utils.debug import GPUMemoryLogger
 from verl.utils.device import get_device_id, get_device_name, is_cuda_available, is_npu_available
 from verl.utils.fsdp_utils import FSDPModule, fsdp2_clip_grad_norm_
@@ -92,13 +92,17 @@ class DataParallelPPOActor(BasePPOActor):
 
     def _forward_micro_batch(
         self, micro_batch, temperature, calculate_entropy=False, calculate_self_certainty=False
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> Tuple[torch.Tensor | None, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
         """
         Returns:
             entropy: # (bs, response_len)
             log_probs: # (bs, response_len)
         """
         response_length = micro_batch["responses"].size(-1)
+        behavior_vocab = micro_batch.get("rollout_vocab_log_probs")
+        score_center = None
+        if behavior_vocab is not None and (self.use_remove_padding or self.use_fused_kernels):
+            raise ValueError("Exact score centering requires the dense chess actor logits")
         multi_modal_inputs = {}
         if "multi_modal_inputs" in micro_batch.keys():
             if "image_bound" in micro_batch["multi_modal_inputs"][0]:  # minicpm-o logic
@@ -316,7 +320,10 @@ class DataParallelPPOActor(BasePPOActor):
 
                     logits.div_(temperature)
                     logits = logits[:, -response_length - 1 : -1, :]  # (bsz, response_length, vocab_size)
-                    log_probs = logprobs_from_logits(logits, micro_batch["responses"])
+                    log_probs = logprobs_from_logits(logits, micro_batch["responses"],
+                                                     inplace_backward=behavior_vocab is None)
+                    if behavior_vocab is not None:
+                        score_center = tis2_centered_score(logits.float().log_softmax(-1), behavior_vocab)
                     if calculate_entropy:
                         if not self.config.entropy_checkpointing:
                             entropy = verl_F.entropy_from_logits(logits)  # (bsz, response_length)
@@ -328,7 +335,7 @@ class DataParallelPPOActor(BasePPOActor):
                         else:
                             self_certainty = torch.utils.checkpoint.checkpoint(verl_F.self_certainty_from_logits, logits)
 
-            return entropy, log_probs, self_certainty
+            return entropy, log_probs, self_certainty, score_center
 
     def _optimizer_step(self):
         assert self.config.grad_clip is not None
@@ -421,7 +428,7 @@ class DataParallelPPOActor(BasePPOActor):
                 device = next(self.actor_module.parameters()).device
                 micro_batch = {key: value.to(device) for key, value in micro_batch.items()}
             with torch.no_grad():
-                entropy, log_probs, self_certainty = self._forward_micro_batch(
+                entropy, log_probs, self_certainty, _ = self._forward_micro_batch(
                     micro_batch, temperature=temperature, calculate_entropy=calculate_entropy, calculate_self_certainty=calculate_self_certainty
                 )
             log_probs_lst.append(log_probs)
@@ -450,7 +457,7 @@ class DataParallelPPOActor(BasePPOActor):
 
         return log_probs, entropys, self_certaintys
 
-    def _policy_loss(self, log_prob, old_log_prob, advantages, response_mask, entropy, ref_log_prob):
+    def _policy_loss(self, log_prob, old_log_prob, advantages, response_mask, entropy, ref_log_prob, score_center=None):
         micro_batch_metrics = {}
         clip_ratio = self.config.clip_ratio
         clip_ratio_low = (
@@ -479,8 +486,9 @@ class DataParallelPPOActor(BasePPOActor):
             )
         else:
             policy_loss_fn = get_policy_loss_fn(loss_mode)
+            extra = {"score_center": score_center} if loss_mode == "tis2_sc" else {}
             pg_loss, pg_clipfrac, ppo_kl, pg_clipfrac_lower = policy_loss_fn(
-                old_log_prob, log_prob, advantages, response_mask, loss_agg_mode, self.config
+                old_log_prob, log_prob, advantages, response_mask, loss_agg_mode, self.config, **extra
             )
 
         if entropy_coeff != 0:
@@ -530,6 +538,8 @@ class DataParallelPPOActor(BasePPOActor):
         ]
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")
+        if self.config.policy_loss.loss_mode == "tis2_sc":
+            select_keys.append("rollout_vocab_log_probs")
         batch = data.select(batch_keys=select_keys).batch
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
 
@@ -544,6 +554,7 @@ class DataParallelPPOActor(BasePPOActor):
 
         metrics = {}
         log_ratios = []
+        signed_advantages = []
         track_rollout = self.config.get("chess_diagnostics", False)
         for epoch in range(self.config.ppo_epochs):
             for batch_idx, data in enumerate(dataloader):
@@ -611,13 +622,15 @@ class DataParallelPPOActor(BasePPOActor):
                     calculate_entropy = False
                     if self.config.entropy_coeff != 0:
                         calculate_entropy = True
-                    entropy, log_prob, _ = self._forward_micro_batch(
+                    entropy, log_prob, _, score_center = self._forward_micro_batch(
                         micro_batch=data, temperature=temperature, calculate_entropy=calculate_entropy
                     )
 
                     if track_rollout and epoch == 0 and batch_idx == 0:
                         delta = (log_prob.detach().float() - old_log_prob.float()).cpu()
-                        log_ratios.append(delta[response_mask.cpu().bool()])
+                        valid = response_mask.cpu().bool()
+                        log_ratios.append(delta[valid])
+                        signed_advantages.append(advantages.detach().cpu()[valid])
 
                     # Keep the original token-mean reduction groups when combining forwards.
                     group_size = self.config.get("loss_micro_batch_size") or len(log_prob)
@@ -631,6 +644,7 @@ class DataParallelPPOActor(BasePPOActor):
                             log_prob[rows], old_log_prob[rows], advantages[rows], response_mask[rows],
                             entropy[rows] if entropy is not None else None,
                             ref_log_prob[rows] if ref_log_prob is not None else None,
+                            score_center[rows] if score_center is not None else None,
                         )
                         losses.append(group_loss)
                         append_to_dict(metrics, group_metrics)
@@ -649,7 +663,15 @@ class DataParallelPPOActor(BasePPOActor):
                 append_to_dict(metrics, mini_batch_metrics)
         self.actor_optimizer.zero_grad()
         if log_ratios:
-            from verl.trainer.ppo.chess_diagnostics import importance_metrics
+            from verl.trainer.ppo.chess_diagnostics import importance_metrics, signed_ratio_metrics
 
-            metrics.update({key: [value] for key, value in importance_metrics(torch.cat(log_ratios)).items()})
+            ratios = torch.cat(log_ratios)
+            diagnostics = importance_metrics(ratios)
+            low, high = self.config.clip_ratio_low, self.config.clip_ratio_high
+            diagnostics.update(signed_ratio_metrics(
+                ratios, torch.cat(signed_advantages),
+                self.config.clip_ratio if low is None else low, self.config.clip_ratio if high is None else high,
+                self.config.get("clip_ratio_c", 3.0),
+            ))
+            metrics.update({key: [value] for key, value in diagnostics.items()})
         return metrics

@@ -155,6 +155,21 @@ def _rollout_log_probs_tensor(states, policy_mask: torch.Tensor, length: int, de
     return out
 
 
+def _rollout_vocab_tensor(states, policy_mask, responses, chosen_log_probs):
+    """Assemble actual generation scores, leaving environment and padding rows at zero mass."""
+    full = torch.full((*responses.shape, 85), -torch.inf, dtype=torch.float32, device=responses.device)
+    for row, state in enumerate(states):
+        for offset, segment in state.vocab_blocks:
+            full[row, offset:offset + len(segment)].copy_(segment)
+    mask = policy_mask.bool()
+    if not torch.allclose(torch.logsumexp(full, -1)[mask], torch.zeros_like(chosen_log_probs[mask]), atol=3e-6):
+        raise ValueError("Behavior vocabulary is missing or unnormalized on policy tokens")
+    chosen = full.gather(-1, responses.unsqueeze(-1)).squeeze(-1)
+    if not torch.equal(chosen[mask], chosen_log_probs[mask]):
+        raise ValueError("Stitched behavior distributions disagree with chosen rollout log probabilities")
+    return full
+
+
 def _enable_fp32_lm_head(model: torch.nn.Module) -> None:
     """Compute the LM head (output projection) in fp32 on the trainer side.
 
@@ -266,7 +281,7 @@ def _build_dataproto(
 class _SampleState:
     """Tracks the rolling context and accumulated output for one sample."""
 
-    def __init__(self, prompt_ids: list[int], env_replies=None, *, collect_logprobs=True):
+    def __init__(self, prompt_ids: list[int], env_replies=None, *, collect_logprobs=True, collect_full_log_probs=False):
         self.ctx: list[int] = list(prompt_ids)   # full context fed to the model each round
         self.response_tokens: list[int] = []      # final response (model + env tokens)
         self.policy_mask: list[int] = []          # 1=model token, 0=env token
@@ -276,6 +291,7 @@ class _SampleState:
         self.prompt_token_count: int = len(prompt_ids)  # prompt size in tokens
         self.env_replies_used: list = []          # env reply texts actually consumed
         self.response_logprobs: list[float] | None = [] if collect_logprobs else None
+        self.vocab_blocks = [] if collect_full_log_probs else None
         # Pre-recorded env replies queue; popped one-by-one each env call
         if isinstance(env_replies, list):
             self.env_replies: list = list(env_replies)
@@ -284,7 +300,11 @@ class _SampleState:
         else:
             self.env_replies = []
 
-    def append_model(self, tokens: list[int], logprobs: list[float] | None = None) -> None:
+    def append_model(self, tokens: list[int], logprobs: list[float] | None = None, vocab_log_probs=None) -> None:
+        if self.vocab_blocks is not None:
+            if vocab_log_probs is None or vocab_log_probs.shape != (len(tokens), 85):
+                raise ValueError("Expected all 85 behavior scores per kept chess action")
+            self.vocab_blocks.append((len(self.response_tokens), vocab_log_probs.clone()))
         self.ctx.extend(tokens)
         self.response_tokens.extend(tokens)
         self.policy_mask.extend([1] * len(tokens))
@@ -1044,6 +1064,9 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
         # )
         # Carry vLLM's sampled-token log-probs through the turns (rollout.calculate_log_probs).
         collect_logprobs = bool(self.config.rollout.get("calculate_log_probs", False))
+        collect_full = self.config.rollout.get("collect_full_log_probs", False) and not prompts.meta_info.get("validate", False)
+        if collect_full and not collect_logprobs:
+            raise ValueError("Full vocabulary collection needs chosen rollout log probabilities")
         n_dropped_generated = 0
         # vLLM rejects (V0: raises on) a request longer than max_model_len. Opponent replies are added outside
         # the model-token budget, so a long prompt plus a near-full budget can overflow it; such samples stop
@@ -1084,7 +1107,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             raw_env_replies = prompts.non_tensor_batch.get("env_replies", None)
             states = [
                 _SampleState(ids, env_replies=raw_env_replies[i] if raw_env_replies is not None else None,
-                             collect_logprobs=collect_logprobs)
+                             collect_logprobs=collect_logprobs, collect_full_log_probs=collect_full)
                 for i, ids in enumerate(prompt_ids_list)
             ]
 
@@ -1131,6 +1154,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
                     if host_device.type == "cpu" and is_validate:
                         dp_active.meta_info.update(validate=True, do_sample=prompts.meta_info.get("do_sample", True))
+                    dp_active.meta_info["collect_full_log_probs"] = collect_full
 
                     # Per-round token budget: respect both round cap and remaining global budget
                     remaining_tokens = [max_model_tokens - s.n_model_tokens for s in active_states]
@@ -1151,6 +1175,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                     out = self.rollout.generate_sequences(prompts=dp_active, **seg_kwargs)
                     # print(f"[DEBUG multi-turn] out.batch keys={list(out.batch.keys())}")
                     out_logprobs = out.batch["rollout_log_probs"] if collect_logprobs else None
+                    full_logprobs = out.batch["rollout_vocab_log_probs"] if collect_full else None
 
                     # Process each active sample's output
                     for j, i in enumerate(active_idx):
@@ -1189,12 +1214,13 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
 
                         hit_eos = tokens[-1] == eos_id
                         hit_call = call_env_id in tokens
+                        kept = tokens.index(call_env_id) + 1 if hit_call else len(tokens)
+                        state.append_model(tokens[:kept], _head(logprobs, kept),
+                                           full_logprobs[j, :kept] if collect_full else None)
                         # print(f"[DEBUG multi-turn] hit_eos={hit_eos} hit_call={hit_call}")
 
                         if hit_call:
                             # Keep everything up to and including <call_env>
-                            cut = tokens.index(call_env_id) + 1
-                            state.append_model(tokens[:cut], _head(logprobs, cut))
                             state.n_env_calls += 1
 
                             # Get environment observation
@@ -1225,7 +1251,6 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                                 # print(f"[DEBUG multi-turn] max_env_calls={max_env_calls} reached for sample {i}")
                                 state.finished = True
                         else:
-                            state.append_model(tokens, logprobs)
                             # if hit_eos:
                                 # print(f"[DEBUG multi-turn] EOS hit for sample {i}, finishing")
                             # else:
@@ -1329,6 +1354,10 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             )
             if collect_logprobs:
                 batch["rollout_log_probs"] = _rollout_log_probs_tensor(states, policy_mask, resp_len, device)
+            if collect_full:
+                batch["rollout_vocab_log_probs"] = _rollout_vocab_tensor(
+                    states, policy_mask, responses, batch["rollout_log_probs"]
+                )
             non_tensor = dict(prompts.non_tensor_batch)
             non_tensor["n_env_calls"] = np.array([s.n_env_calls for s in states], dtype=np.int32)
             non_tensor["max_env_calls_used"] = np.array([max_env_calls] * len(states), dtype=np.int32)

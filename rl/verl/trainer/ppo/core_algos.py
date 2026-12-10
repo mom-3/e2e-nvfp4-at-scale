@@ -22,6 +22,7 @@ __all__ = ["register_adv_est", "get_adv_estimator_fn", "AdvantageEstimator"]
 
 from collections import defaultdict
 from enum import Enum
+import math
 import os
 
 import numpy as np
@@ -1409,6 +1410,51 @@ def compute_policy_loss(
     pg_loss = agg_loss(loss_mat=pg_losses, loss_mask=response_mask, loss_agg_mode=loss_agg_mode)
 
     return pg_loss, pg_clipfrac, ppo_kl, pg_clipfrac_lower
+
+
+def tis2_centered_score(log_p, log_q):
+    """Per-state weighted log score in Eq. 12, with frozen, unnormalized q * min(p/q, 2)."""
+    if log_p.ndim != 3 or log_p.shape != log_q.shape or log_p.shape[-1] != 85:
+        raise ValueError("Exact chess score centering requires aligned [batch, response, 85] scores")
+    mass = torch.minimum(log_p.detach(), log_q.detach() + math.log(2.0)).exp()
+    return (mass * log_p).sum(dim=-1)
+
+
+@register_policy_loss("raw_pg")
+@register_policy_loss("token_is")
+@register_policy_loss("tis2")
+@register_policy_loss("tis2_sc")
+def compute_score_policy_loss(old_log_prob, log_prob, advantages, response_mask, loss_agg_mode, config,
+                              *, score_center=None):
+    """Chosen-action score estimators for chess GRPO. Only the learner log scores receive gradients."""
+    mode = config.policy_loss.loss_mode
+    delta = (log_prob.detach().float() - old_log_prob.detach().float()).masked_fill(~response_mask.bool(), 0)
+    if not torch.isfinite(delta).all():
+        raise FloatingPointError(f"{mode} has nonfinite sampled log ratios")
+    cap_hits = torch.zeros_like(delta)
+    if mode == "raw_pg":
+        score = log_prob
+    elif mode == "token_is":
+        # Do not silently turn the untruncated control into another TIS arm.
+        log_ratio = delta.double()
+        if (log_ratio > math.log(torch.finfo(torch.float32).max)).any():
+            raise FloatingPointError("Untruncated token IS weight exceeds float32 range")
+        ratio = log_ratio.exp().float()
+        score = ratio * log_prob
+    else:
+        cap = math.log(2.0)
+        cap_hits = (delta > cap).float()
+        score = delta.clamp_max(cap).exp() * log_prob
+        if mode == "tis2_sc":
+            if score_center is None or score_center.shape != score.shape:
+                raise ValueError("Exact TIS score centering requires the full behavior distribution")
+            score = score - score_center
+    loss = agg_loss(-advantages.detach() * score, response_mask, loss_agg_mode)
+    if not torch.isfinite(loss):
+        raise FloatingPointError(f"Nonfinite {mode} loss")
+    cap_fraction = verl_F.masked_mean(cap_hits, response_mask)
+    sampled_kl = verl_F.masked_mean(-delta, response_mask)
+    return loss, cap_fraction, sampled_kl, delta.new_zeros(())
 
 
 @register_policy_loss("clip_cov")

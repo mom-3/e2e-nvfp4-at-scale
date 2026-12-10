@@ -2180,8 +2180,15 @@ class RayPPOTrainer:
                         or key in {
                             "actor/weight_drift_rel_l2", "actor/logit_drift_rel_l2", "actor/policy_lag",
                             "actor/learner_version", "actor/behavior_version", "actor/grad_norm",
+                            "actor/kl_loss", "actor/pg_clipfrac", "actor/pg_clipfrac_lower",
+                            "critic/rewards/mean", "response_length/mean", "response_length/clip_ratio",
                         }
                     }
+                    if self.config.algorithm.adv_estimator == "grpo":
+                        from verl.trainer.ppo.chess_diagnostics import group_reward_metrics
+                        selected.update(group_reward_metrics(
+                            batch.batch["token_level_rewards"].sum(-1), batch.non_tensor_batch["uid"]
+                        ))
                     with open(chess_log, "a", encoding="utf-8") as output:
                         output.write(json.dumps({"step": self.global_steps, **selected}) + "\n")
 

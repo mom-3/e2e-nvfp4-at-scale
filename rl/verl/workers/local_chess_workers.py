@@ -1,6 +1,7 @@
 """Single-device learner and versioned behavior policies for chess GRPO."""
 
 from contextlib import nullcontext
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import torch
 from omegaconf import OmegaConf
 from transformers import AutoModelForCausalLM, get_scheduler
 
+from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
 from llm_tokens.chess.rope import assert_rotary_config
@@ -48,6 +50,8 @@ class LocalChessWorkerGroup:
         self.tokenizer = tokenizer
         self.lag = int(config.rollout.get("policy_lag", 0))
         self.rollout_precision = rollout_forward_precision(config)
+        self.attention_options = AttentionOptions.from_config(config.model)
+        self.ref_attention_options = AttentionOptions.from_config(config.ref)
         self.separate_behavior = bool(self.lag or self.rollout_precision != config.model.forward_precision)
         self.version = 0
         self._loaded_behavior_version = None
@@ -70,12 +74,15 @@ class LocalChessWorkerGroup:
             num_training_steps=int(optim.total_training_steps),
         )
         self.actor = DataParallelPPOActor(actor_cfg, self.model, self.optimizer, xla_mesh=mesh, explicit_precision=True)
-        ref_model = self._model().requires_grad_(False) if actor_cfg.use_kl_loss else None
+        ref_model = self._model(reference=True).requires_grad_(False) if actor_cfg.use_kl_loss else None
         self.reference = DataParallelPPOActor(actor_cfg, ref_model, xla_mesh=mesh, explicit_precision=True) if ref_model else None
         behavior = self._model(precision=self.rollout_precision).requires_grad_(False) if self.separate_behavior else self.model
         self.rollout = self._rollout(behavior, config.rollout, mesh)
         self.validation_rng = self.rollout.generator.get_state()
         self.diagnostics = bool(actor_cfg.get("chess_diagnostics", False))
+        self.snapshot_dir = actor_cfg.get("chess_snapshot_dir")
+        if self.snapshot_dir and not self.diagnostics:
+            raise ValueError("Paired master snapshots require chess diagnostics")
         self._publish()
         if self.diagnostics:
             tokens = tokenizer.encode("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", add_special_tokens=True)
@@ -83,7 +90,7 @@ class LocalChessWorkerGroup:
             self._previous_weights = self.snapshots.get(0) if self.lag else self._model_state()
             self._previous_logits = self._probe_logits()
 
-    def _model(self, *, check_checkpoint=False, precision=None):
+    def _model(self, *, check_checkpoint=False, precision=None, reference=False):
         model = AutoModelForCausalLM.from_pretrained(
             self.config.model.path, torch_dtype=torch.float32, attn_implementation=self.attention_backend,
         )
@@ -94,8 +101,10 @@ class LocalChessWorkerGroup:
         precision = precision or self.config.model.forward_precision
         backward_precision = self.config.model.get("backward_precision", "fp32")
         prepare_training_model(model, precision, "adamw", backward_mode=backward_precision)
+        attention = self.ref_attention_options if reference else self.attention_options
+        install_attention(model, attention)
         assert model._projection_backward_precision == backward_precision
-        print(f"[GRPO] forward_precision={precision} backward_precision={backward_precision}", flush=True)
+        print(f"[GRPO] forward_precision={precision} backward_precision={backward_precision} attention={attention} reference={reference}", flush=True)
         model = model.to(self.device)
         restore_tied_embeddings(model)
         return model
@@ -186,6 +195,13 @@ class LocalChessWorkerGroup:
             ]
             metrics["actor/logit_drift_rel_l2"] = [relative_l2([(self._previous_logits, logits)])]
             self._previous_weights, self._previous_logits = state, logits
+            if self.snapshot_dir and self.version in (1, 49, 50, 199, 200, 599, 600):
+                # Reuse the exact CPU master state already sampled for weight drift.
+                path = Path(self.snapshot_dir) / f"step_{self.version}.pt"
+                path.parent.mkdir(exist_ok=True, parents=True)
+                staged = path.with_suffix(".tmp")
+                torch.save({"version": self.version, "model": state}, staged)
+                staged.replace(path)
         metrics["actor/policy_lag"] = [self.version - 1 - behavior_version]
         metrics["actor/learner_version"] = [self.version - 1]
         metrics["actor/behavior_version"] = [behavior_version]
@@ -201,6 +217,7 @@ class LocalChessWorkerGroup:
         state = {
             "version": self.version, "lag": self.lag, "precision": self.config.model.forward_precision,
             "rollout_precision": self.rollout_precision,
+            "attention": asdict(self.attention_options), "ref_attention": asdict(self.ref_attention_options),
             "model": self._model_state(), "snapshots": self.snapshots,
             "rollout_rng": self.rollout.generator.get_state(),
             "validation_rng": self.validation_rng,
@@ -217,6 +234,9 @@ class LocalChessWorkerGroup:
         if (state["lag"] != self.lag or state["precision"] != self.config.model.forward_precision
                 or state.get("rollout_precision", state["precision"]) != self.rollout_precision):
             raise ValueError("Checkpoint precision or lag differs from the configured run")
+        if (state.get("attention", asdict(AttentionOptions())) != asdict(self.attention_options)
+                or state.get("ref_attention", asdict(AttentionOptions())) != asdict(self.ref_attention_options)):
+            raise ValueError("Checkpoint attention differs from the configured run")
         self._loaded_behavior_version = None
         self.version = state["version"]
         self.snapshots = state["snapshots"]

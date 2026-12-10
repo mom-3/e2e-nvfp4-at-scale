@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict
+from dataclasses import asdict
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import torch
 from torch.utils.data import DataLoader
 from transformers import AutoModelForCausalLM
 
+from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
 from llm_tokens.chess.rope import assert_rotary_config
@@ -55,6 +57,32 @@ def file_stamp(path):
     return str(path), stat.st_size, stat.st_mtime_ns
 
 
+def benchmark_puzzle_ids(files):
+    order = {}
+    seen = set()
+    for tier, path in files:
+        ids = pq.read_table(path, columns=["extra_info.PuzzleId"]).column(0).to_pylist()
+        if not all(isinstance(value, str) and value for value in ids):
+            raise ValueError(f"{tier}: missing PuzzleId in the benchmark parquet")
+        if len(set(ids)) != len(ids) or seen.intersection(ids):
+            raise ValueError(f"{tier}: duplicate PuzzleId across the benchmark")
+        order[tier] = ids
+        seen.update(ids)
+    return order
+
+
+def puzzle_outcomes(order, groups, samples):
+    result = {}
+    for tier, ids in order.items():
+        rows = []
+        for puzzle, draws in zip(ids, groups[tier], strict=True):
+            if len(draws) != samples or any(score not in (0, 1) for score in draws):
+                raise ValueError(f"{tier}/{puzzle}: invalid saved binary outcomes")
+            rows.append({"puzzle_id": puzzle, "outcomes": list(map(int, draws))})
+        result[tier] = rows
+    return result
+
+
 def save_progress(path, identity, groups, generator):
     staged = path.with_suffix(".tmp")
     torch.save({"identity": identity, "groups": dict(groups), "rng": generator.get_state()}, staged)
@@ -62,9 +90,10 @@ def save_progress(path, identity, groups, generator):
 
 
 @torch.no_grad()
-def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None, progress_path=None):
+def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None, progress_path=None, per_puzzle=False):
     actor_config = config.actor_rollout_ref
     rollout_precision = rollout_forward_precision(actor_config)
+    attention = AttentionOptions.from_config(actor_config.model)
     config.custom_reward_function.path = str(Path(__file__).resolve().parents[2] / "rl/verl/reward_function_multiturn.py")
     model_path = str(sft_export) if sft_export is not None else actor_config.model.path
     tokenizer = hf_tokenizer(model_path, trust_remote_code=True)
@@ -80,12 +109,15 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
                 or state["precision"] != actor_config.model.forward_precision
                 or state.get("rollout_precision", state["precision"]) != rollout_precision):
             raise ValueError("Checkpoint step or precision differs from the evaluation configuration")
+        if state.get("attention", asdict(AttentionOptions())) != asdict(attention):
+            raise ValueError("Checkpoint attention differs from evaluation configuration")
         model.load_state_dict(state["model"])
         lag = state["lag"]
         del state
     require_finite(model.named_parameters(), step=step, phase="full_benchmark_checkpoint")
     prepare_training_model(model, rollout_precision, "adamw",
                            backward_mode=actor_config.model.get("backward_precision", "fp32"))
+    install_attention(model, attention)
     model.to("cuda").eval()
     actor_config.rollout.calculate_log_probs = False
     actor_config.rollout.seed = seed
@@ -103,6 +135,7 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
     inputs = {}
     samples = 8
     files = list(benchmark_files(directory))
+    order = benchmark_puzzle_ids(files) if per_puzzle else {}
     identity = None
     generator = policy.rollout.generator
     if progress_path is not None:
@@ -116,6 +149,8 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
                 file_stamp(path) for _, path in files
             ],
         }
+        if per_puzzle:
+            identity["puzzle_order_sha256"] = hashlib.sha256(json.dumps(order).encode()).hexdigest()
         if progress_path.exists():
             saved = torch.load(progress_path, map_location="cpu", weights_only=True)
             if saved["identity"] != identity:
@@ -132,6 +167,10 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
         inputs[tier] = {"file": path.name, "puzzles": expected}
         for index, batch in enumerate(DataLoader(dataset, batch_size=batch_size, collate_fn=collate_fn)):
             start = index * batch_size
+            if per_puzzle:
+                batch_ids = [info["PuzzleId"] for info in batch["extra_info"]]
+                if batch_ids != order[tier][start:min(start + batch_size, expected)]:
+                    raise ValueError(f"{tier}: dataset order differs from parquet at row {start}")
             if min(start + batch_size, expected) <= len(groups[tier]):
                 continue
             if start != len(groups[tier]):
@@ -154,13 +193,16 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
         if len(groups[tier]) != expected:
             raise ValueError(f"{tier}: scored {len(groups[tier])} of {expected} puzzles")
         print(f"FULL_BENCHMARK tier={tier} puzzles={expected}", flush=True)
-    return {
+    result = {
         "checkpoint_step": step, "precision": actor_config.model.forward_precision, "lag": lag,
-        "rollout_precision": rollout_precision,
+        "rollout_precision": rollout_precision, "attention": asdict(attention),
         "batch_size": batch_size, "response_length": actor_config.rollout.response_length,
         "max_model_len": actor_config.rollout.max_model_len,
         "seed": seed, "samples_per_puzzle": samples, "benchmark": inputs, "metrics": tier_metrics(groups),
     }
+    if per_puzzle:
+        result["per_puzzle"] = puzzle_outcomes(order, groups, samples)
+    return result
 
 
 def main():
@@ -172,6 +214,8 @@ def main():
     parser.add_argument("--benchmark-dir", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--gcs-output")
+    parser.add_argument("--save-progress", action="store_true", help="Resume scoring after each completed benchmark batch")
+    parser.add_argument("--per-puzzle", action="store_true", help="Include benchmark puzzle IDs and all eight outcomes")
     parser.add_argument("--step", type=int, help="Expected step (default: 160 for GRPO, 0 for SFT)")
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
@@ -187,10 +231,11 @@ def main():
     config = OmegaConf.load(args.config)
     OmegaConf.resolve(config)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    progress_path = args.output.with_suffix(".progress.pt") if os.environ.get("GRPO_MODEL_ARCHIVE") == "sft-long.tar" else None
+    save_batches = args.save_progress or os.environ.get("GRPO_MODEL_ARCHIVE") == "sft-long.tar"
+    progress_path = args.output.with_suffix(".progress.pt") if save_batches else None
     output = evaluate(
         config, args.checkpoint, args.benchmark_dir, args.batch_size, args.seed,
-        sft_export=args.sft_export, progress_path=progress_path,
+        sft_export=args.sft_export, progress_path=progress_path, per_puzzle=args.per_puzzle,
     )
     staged = args.output.with_suffix(".tmp")
     staged.write_text(json.dumps(output, indent=2, sort_keys=True, allow_nan=False) + "\n")

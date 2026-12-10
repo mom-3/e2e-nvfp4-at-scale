@@ -333,10 +333,18 @@ class CUDATurnRollout(HFRollout):
             cap = min(cap, self._STATIC_ROWS)
         manual = self.use_static_cache or (self.compact_interval > 0 and max_tokens > self.compact_interval)
         generate = self._generate_compacted if manual else self._generate_hf
+        collect_full = self.collect_log_probs and prompts.meta_info.get(
+            "collect_full_log_probs",
+            self.config.get("collect_full_log_probs", False) and not prompts.meta_info.get("validate", False),
+        )
+        if collect_full and not do_sample:
+            raise ValueError("Exact behavior distributions require stochastic sampling")
         chunks = []
         for start in range(0, len(prompts), cap):
             rows = slice(start, start + cap)
             limits = {}
+            if collect_full:
+                limits["collect_full_log_probs"] = True
             if manual and "response_token_limit" in prompts.batch:
                 limits["row_limits"] = prompts.batch["response_token_limit"][rows].to(self.device)
             chunks.append(generate(
@@ -354,9 +362,14 @@ class CUDATurnRollout(HFRollout):
                 for key, fill in (("responses", pad_id), ("rollout_log_probs", 0.0)):
                     if key in chunk.batch:
                         chunk.batch[key] = torch.nn.functional.pad(chunk.batch[key], (0, delta), value=fill)
+                if "rollout_vocab_log_probs" in chunk.batch:
+                    chunk.batch["rollout_vocab_log_probs"] = torch.nn.functional.pad(
+                        chunk.batch["rollout_vocab_log_probs"], (0, 0, 0, delta), value=-torch.inf
+                    )
         return DataProto.concat(chunks)
 
-    def _generate_hf(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature, max_tokens):
+    def _generate_hf(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature, max_tokens,
+                     collect_full_log_probs=False):
         kwargs = dict(temperature=temperature, top_k=0, top_p=1.0) if do_sample else {}
         gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
         devices = [self.device.index] if self.device.type == "cuda" else []
@@ -378,11 +391,19 @@ class CUDATurnRollout(HFRollout):
         if self.collect_log_probs:
             # HF already holds the score history. Bound the extra vocabulary-sized temporaries.
             log_probs = torch.empty_like(responses, dtype=torch.float32)
+            if collect_full_log_probs:
+                vocab_size = self.module.config.vocab_size
+                full = torch.empty((*responses.shape, vocab_size), device="cpu", dtype=torch.float32)
             for start in range(0, responses.size(1), 64):
                 cols = slice(start, start + 64)
                 scores = torch.stack(output.scores[cols], dim=1).float()
-                log_probs[:, cols] = scores.log_softmax(-1).gather(-1, responses[:, cols, None]).squeeze(-1)
+                distribution = scores.log_softmax(-1)
+                log_probs[:, cols] = distribution.gather(-1, responses[:, cols, None]).squeeze(-1)
+                if collect_full_log_probs:
+                    full[:, cols].copy_(distribution)
             result["rollout_log_probs"] = log_probs.cpu()
+            if collect_full_log_probs:
+                result["rollout_vocab_log_probs"] = full
         return DataProto(batch=TensorDict(result, batch_size=input_ids.size(0)))
 
     @staticmethod
@@ -407,7 +428,7 @@ class CUDATurnRollout(HFRollout):
 
     @torch.no_grad()
     def _generate_compacted(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature,
-                            max_tokens, row_limits=None):
+                            max_tokens, row_limits=None, collect_full_log_probs=False):
         """One fixed workspace for static decode. Dynamic decode may pack survivors."""
         bs, prompt_len = input_ids.shape
         device = self.device
@@ -425,6 +446,9 @@ class CUDATurnRollout(HFRollout):
             lane_limits = lengths[write_idx]
             finished |= lane_limits <= 0
         log_probs = torch.zeros((storage_rows, max_tokens), dtype=torch.float32, device=device) if self.collect_log_probs else None
+        if collect_full_log_probs:
+            full = torch.full((storage_rows, max_tokens, self.module.config.vocab_size), -torch.inf,
+                              dtype=torch.float32, device=device)
         stop_tensor = input_ids.new_tensor(stops)
 
         if capacity > bs:
@@ -460,8 +484,11 @@ class CUDATurnRollout(HFRollout):
                 tok = scores.argmax(-1)
             dest = write_idx[:valid_lanes]
             if log_probs is not None:
-                chosen = scores.log_softmax(-1).gather(1, tok[:, None]).squeeze(1)
+                distribution = scores.log_softmax(-1)
+                chosen = distribution.gather(1, tok[:, None]).squeeze(1)
                 log_probs[dest, step] = torch.where(finished[:valid_lanes], 0.0, chosen)
+                if collect_full_log_probs:
+                    full[dest, step] = distribution
             if valid_lanes < len(finished):
                 tok = torch.nn.functional.pad(tok, (0, len(finished) - valid_lanes), value=pad_id)
             responses[write_idx, step] = torch.where(finished, pad_id, tok)
@@ -508,4 +535,6 @@ class CUDATurnRollout(HFRollout):
         result = {"responses": responses[:bs, :width].cpu(), "response_lengths": lengths}
         if log_probs is not None:
             result["rollout_log_probs"] = log_probs[:bs, :width].cpu()
+        if collect_full_log_probs:
+            result["rollout_vocab_log_probs"] = full[:bs, :width].cpu()
         return DataProto(batch=TensorDict(result, batch_size=bs))
