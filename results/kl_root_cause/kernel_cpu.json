@@ -1,0 +1,72 @@
+{
+  "torch": "2.14.1+cpu",
+  "device": "cpu",
+  "seed": 2718,
+  "hashes": {
+    "projection_precision.py": "3cf2c2aa9d4a1ab131fc3963c6dd63339efb1d006f65b3209cacee06bcd67be1",
+    "triton_quant.py": "25b460f7fa5abc15617bc5afd608d9e5d6c232a27571edcbcd0e85ad736120f6"
+  },
+  "quantizer_bit_mismatches": {
+    "384": {
+      "repeat": 0,
+      "rows_separately": 0,
+      "permuted_rows": 0,
+      "changed_companions": 0,
+      "densely_copied": 0
+    },
+    "512": {
+      "repeat": 0,
+      "rows_separately": 0,
+      "permuted_rows": 0,
+      "changed_companions": 0,
+      "densely_copied": 0
+    },
+    "1024": {
+      "repeat": 0,
+      "rows_separately": 0,
+      "permuted_rows": 0,
+      "changed_companions": 0,
+      "densely_copied": 0
+    },
+    "1536": {
+      "repeat": 0,
+      "rows_separately": 0,
+      "permuted_rows": 0,
+      "changed_companions": 0,
+      "densely_copied": 0
+    }
+  },
+  "matrix_scale_positive_control_changed_anchor_elements": {
+    "384": 356,
+    "512": 463,
+    "1024": 954,
+    "1536": 1380
+  },
+  "fused_bit_mismatches": {},
+  "bf16_linear_shape_effect": {
+    "384": {
+      "different_bf16_outputs": 0,
+      "elements": 2176
+    },
+    "512": {
+      "different_bf16_outputs": 0,
+      "elements": 2176
+    },
+    "1024": {
+      "different_bf16_outputs": 0,
+      "elements": 2176
+    },
+    "1536": {
+      "different_bf16_outputs": 0,
+      "elements": 2176
+    }
+  },
+  "threshold_input": [
+    1.25,
+    1.2578125
+  ],
+  "threshold_output": [
+    1.0,
+    1.5
+  ]
+}

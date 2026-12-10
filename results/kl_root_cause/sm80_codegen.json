@@ -1,0 +1,278 @@
+{
+  "source_sha256": "25b460f7fa5abc15617bc5afd608d9e5d6c232a27571edcbcd0e85ad736120f6",
+  "target": "sm_80",
+  "triton": "3.8.0",
+  "torch": "2.9.0+cpu",
+  "compiled_specializations": [
+    {
+      "widths": [
+        384,
+        512
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 32,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        384,
+        512
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 32,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v2.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1024
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 64,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1024
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 64,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v4.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1536
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 128,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1536
+      ],
+      "kernel": "_nvfp4_act_kernel",
+      "num_blocks": 128,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v4.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1024
+      ],
+      "kernel": "_swiglu_nvfp4_kernel",
+      "num_blocks": 64,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1024
+      ],
+      "kernel": "_swiglu_nvfp4_kernel",
+      "num_blocks": 64,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v4.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1536
+      ],
+      "kernel": "_swiglu_nvfp4_kernel",
+      "num_blocks": 128,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        1536
+      ],
+      "kernel": "_swiglu_nvfp4_kernel",
+      "num_blocks": 128,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v4.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        128
+      ],
+      "kernel": "_rmsnorm_nvfp4_kernel",
+      "num_blocks": 8,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        128
+      ],
+      "kernel": "_rmsnorm_nvfp4_kernel",
+      "num_blocks": 8,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        384,
+        512
+      ],
+      "kernel": "_rmsnorm_nvfp4_kernel",
+      "num_blocks": 32,
+      "divisible_by_16": false,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.b16"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    },
+    {
+      "widths": [
+        384,
+        512
+      ],
+      "kernel": "_rmsnorm_nvfp4_kernel",
+      "num_blocks": 32,
+      "divisible_by_16": true,
+      "registers": [
+        "%ctaid.x",
+        "%tid.x"
+      ],
+      "global_stores": [
+        "st.global.v2.b32"
+      ],
+      "e4m3_round_nearest_integer": true,
+      "bf16_round_nearest": true,
+      "atomics_or_stochastic_rounding": false,
+      "cubin_assembled": true
+    }
+  ]
+}
