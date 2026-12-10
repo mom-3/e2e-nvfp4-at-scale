@@ -13,11 +13,12 @@ CONFIG = "hydra/.hydra/config.yaml"
 
 
 def remote(uri):
-    result = subprocess.run(GCLOUD + ["objects", "describe", uri, "--format=json(generation,metadata)"],
+    result = subprocess.run(GCLOUD + ["objects", "describe", uri, "--format=json(generation,custom_fields,metadata)"],
                             text=True, capture_output=True)
     if result.returncode == 0:
         obj = json.loads(result.stdout)
-        return int(obj["metadata"]["step"]), str(obj["generation"])
+        fields = obj.get("custom_fields") or obj.get("metadata", {})
+        return int(fields["step"]), str(obj["generation"])
     if any(x in result.stderr.lower() for x in ("404", "not found", "matched no objects", "no urls matched")):
         return 0, "0"
     raise RuntimeError(result.stderr)
