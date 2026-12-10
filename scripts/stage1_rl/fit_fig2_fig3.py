@@ -81,6 +81,7 @@ def parse_run(ckpt: dict) -> dict:
         if vb3 and vb4:
             val_points[step] = (N_B3 * float(vb3.group(1)) + N_B4 * float(vb4.group(1))) / (N_B3 + N_B4)
 
+    r0 = val_points.get(0, r0)
     # Compute cumulative RL FLOPs C_RL = 10 * N * sum(T_rollout) (Pavel Appendix D)
     sorted_steps = sorted(step_tokens.keys())
     cum_flops = {}
