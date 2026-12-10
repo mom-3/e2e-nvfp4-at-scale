@@ -1,0 +1,995 @@
+{
+  "gpu": {
+    "name": "perf-bitexact-a100",
+    "id": "7055144116475568231",
+    "zone": "https://www.googleapis.com/compute/v1/projects/memorylayers/zones/us-central1-a",
+    "machineType": "https://www.googleapis.com/compute/v1/projects/memorylayers/zones/us-central1-a/machineTypes/a2-highgpu-1g",
+    "guestAccelerators": [
+      {
+        "acceleratorCount": 1,
+        "acceleratorType": "https://www.googleapis.com/compute/v1/projects/memorylayers/zones/us-central1-a/acceleratorTypes/nvidia-tesla-a100"
+      }
+    ],
+    "labels": {
+      "experiment": "perf-bitexact-20261210"
+    },
+    "provisioning": "SPOT",
+    "external_ip": false,
+    "scopes": [
+      "https://www.googleapis.com/auth/devstorage.read_write"
+    ]
+  },
+  "deletion": {
+    "name": "perf-bitexact-a100",
+    "id": "7055144116475568231",
+    "zone": "us-central1-a",
+    "deleted_utc": "2026-12-10T23:55:51Z",
+    "remaining": 0
+  },
+  "baseline_commit": "912f054b76cc9623a4fe2d629baa79817e16c5d1",
+  "seed": 42,
+  "sft_tar_sha256": "2892f063b6fa630b1319aee63e2f2edf8b193b08326b0f1f3ca0db76c76ed11d",
+  "input_bundle_sha256": "e25db28051eaac0a1a8f1deba66780fe8e79260b69df54c1b4bd8cb70bac4e94",
+  "phases": {
+    "probe": {
+      "proof": {
+        "cases": [
+          {
+            "case": "native-train",
+            "draws": 5,
+            "rows": 128,
+            "width": 332,
+            "raw_logit_values": 54400
+          },
+          {
+            "case": "native-eval-wide",
+            "draws": 4,
+            "rows": 256,
+            "width": 656,
+            "raw_logit_values": 87040
+          },
+          {
+            "case": "native-growth",
+            "draws": 134,
+            "rows": 4,
+            "width": 311,
+            "raw_logit_values": 45560
+          },
+          {
+            "case": "native-tail",
+            "draws": 1,
+            "rows": 1,
+            "width": 124,
+            "raw_logit_values": 85
+          }
+        ]
+      },
+      "times": null,
+      "exact": true,
+      "below_25gib": true,
+      "faster": null,
+      "baseline": {
+        "seconds_process": 15.901398773999972,
+        "allocated_bytes": 14095187456,
+        "reserved_bytes": 17307795456,
+        "driver_peak_bytes": 17840472064,
+        "sampled_peak_bytes": 17840472064,
+        "sample_count": 300,
+        "pid": 10338,
+        "semantic_result_sha256": "199a7218d7e0532415c3535a206dc31f5f8d3b881aa8d36d1d8562a11c3e17e8",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 42404806656,
+          "expandable_segments": false,
+          "alloc_retries": 0
+        },
+        "command": {
+          "variant": "baseline",
+          "phase": "probe",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/base",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {},
+          "cublas_workspace": null,
+          "memory_windows": "0",
+          "deterministic": "0",
+          "eval_checkpoint": null,
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "affffa4fecf81ebcf25d5e91f18b2ec6234a6377dafa16cb1d23c941ce328a4e",
+            "llm_tokens/chess/triton_quant.py": "8ec154f8319d72468ebda4dfcc59257be45952ba404fc4963d0bb8526808deb6",
+            "llm_tokens/chess/projection_precision.py": "10b8ccc2e12da91b103d9a64757c596dbb3e12c71b1d7c626121cd088dae150b",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "0",
+            "CHESS_BITEXACT_EVAL_RETURN": "0",
+            "CHESS_BITEXACT_E4M3": "0",
+            "CHESS_BITEXACT_MASK": "0",
+            "CHESS_BITEXACT_KV_COPY": "0",
+            "CHESS_BITEXACT_ROPE": "0",
+            "CHESS_BITEXACT_SWIGLU": "0"
+          }
+        },
+        "cpu_segment_trace": null
+      },
+      "candidate": {
+        "seconds_process": 15.748735904999876,
+        "allocated_bytes": 8080093696,
+        "reserved_bytes": 9110028288,
+        "driver_peak_bytes": 9642704896,
+        "sampled_peak_bytes": 9642704896,
+        "sample_count": 297,
+        "pid": 10416,
+        "semantic_result_sha256": "199a7218d7e0532415c3535a206dc31f5f8d3b881aa8d36d1d8562a11c3e17e8",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 24696061952,
+          "expandable_segments": true,
+          "alloc_retries": 0
+        },
+        "command": {
+          "variant": "candidate",
+          "phase": "probe",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/repo",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"
+          },
+          "cublas_workspace": null,
+          "memory_windows": "0",
+          "deterministic": "0",
+          "eval_checkpoint": null,
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "8f27a9793d181c8ba9130ad07f194bd35e7a98a1ea25a5b997ab7d66c5b70d36",
+            "llm_tokens/chess/triton_quant.py": "da06c1d30ce0b6b017b9e61d8763740ee432fd53f416dea5cae554d97708b26a",
+            "llm_tokens/chess/projection_precision.py": "a3d58322fe3a865ac583e342a494f64fca78ee7b35929bd147a969be24df89d2",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140",
+            "llm_tokens/chess/rollout_mask.py": "025a464b4fff28c0e1a85d8ab61c8abb28266d894d5e772329a99d79cebe635e",
+            "llm_tokens/chess/triton_rope.py": "102ba356670554d3e7750423993c47c8c3be6d241b43b214c9639a479d6ab158"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "1",
+            "CHESS_BITEXACT_EVAL_RETURN": "1",
+            "CHESS_BITEXACT_E4M3": "1",
+            "CHESS_BITEXACT_MASK": "1",
+            "CHESS_BITEXACT_KV_COPY": "1",
+            "CHESS_BITEXACT_ALLOCATOR_MIB": "23552",
+            "CHESS_BITEXACT_ROPE": "1",
+            "CHESS_BITEXACT_SWIGLU": "1"
+          }
+        },
+        "cpu_segment_trace": null
+      }
+    },
+    "train": {
+      "proof": {
+        "segment_exact": true,
+        "n_segments": [
+          32,
+          32
+        ],
+        "trace_sha256": [
+          "9a3b6359ed14d8394613e8d0abfe54252555162adf9938c6c1905f9479054376",
+          "9a3b6359ed14d8394613e8d0abfe54252555162adf9938c6c1905f9479054376"
+        ],
+        "per_step_metrics_exact": true,
+        "checkpoint_fields": {
+          "version": true,
+          "model": true,
+          "optimizer": true,
+          "scheduler": true,
+          "rollout_rng": true,
+          "validation_rng": true,
+          "treatment_identity": true
+        },
+        "all_step_times": [
+          [
+            51.10489055699986,
+            38.2425225909999,
+            52.58227024600001,
+            51.59095163500001,
+            39.33410889000015,
+            34.71958143000006,
+            48.76615471199989,
+            50.56156309900007
+          ],
+          [
+            47.206852301000026,
+            36.089955247000034,
+            49.21021551099989,
+            48.48061124700007,
+            38.027930131000176,
+            33.77440688500019,
+            46.47520878599971,
+            47.48055498799977
+          ]
+        ],
+        "step_sample": "middle steps (excludes first warm-up and final checkpoint save)"
+      },
+      "times": [
+        {
+          "n": 6,
+          "mean": 44.205931584000005,
+          "median": 44.05013180100002,
+          "minimum": 34.71958143000006,
+          "maximum": 52.58227024600001
+        },
+        {
+          "n": 6,
+          "mean": 42.00972130116668,
+          "median": 42.251569458499944,
+          "minimum": 33.77440688500019,
+          "maximum": 49.21021551099989
+        }
+      ],
+      "exact": true,
+      "below_25gib": true,
+      "faster": true,
+      "baseline": {
+        "seconds_process": 434.1597543270002,
+        "allocated_bytes": 12793229312,
+        "reserved_bytes": 40112226304,
+        "driver_peak_bytes": 40705720320,
+        "sampled_peak_bytes": 40705720320,
+        "sample_count": 7505,
+        "pid": 10563,
+        "semantic_result_sha256": "3ac04139aaed2012ef93dde00f8646926521fa46c775a356d4e20527e582028e",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 42404806656,
+          "expandable_segments": false,
+          "alloc_retries": 0
+        },
+        "command": {
+          "variant": "baseline",
+          "phase": "train",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/base",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {},
+          "cublas_workspace": ":4096:8",
+          "memory_windows": "0",
+          "deterministic": "1",
+          "eval_checkpoint": null,
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "affffa4fecf81ebcf25d5e91f18b2ec6234a6377dafa16cb1d23c941ce328a4e",
+            "llm_tokens/chess/triton_quant.py": "8ec154f8319d72468ebda4dfcc59257be45952ba404fc4963d0bb8526808deb6",
+            "llm_tokens/chess/projection_precision.py": "10b8ccc2e12da91b103d9a64757c596dbb3e12c71b1d7c626121cd088dae150b",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "0",
+            "CHESS_BITEXACT_EVAL_RETURN": "0",
+            "CHESS_BITEXACT_E4M3": "0",
+            "CHESS_BITEXACT_MASK": "0",
+            "CHESS_BITEXACT_KV_COPY": "0",
+            "CHESS_BITEXACT_ROPE": "0",
+            "CHESS_BITEXACT_SWIGLU": "0"
+          }
+        },
+        "cpu_segment_trace": {
+          "seconds": 0.05216108299896405,
+          "calls": 32
+        },
+        "steps": [
+          {
+            "timing_s/step": 51.10489055699986,
+            "timing_s/gen": 46.658789150000075,
+            "timing_s/update_actor": 3.671314209000002,
+            "rollout_corr/policy_tokens": 39446.0,
+            "perf/total_num_tokens": 66180.0,
+            "step": 1,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 38.2425225909999,
+            "timing_s/gen": 34.56500005599992,
+            "timing_s/update_actor": 3.0244379360001403,
+            "rollout_corr/policy_tokens": 39444.0,
+            "perf/total_num_tokens": 62556.0,
+            "step": 2,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 52.58227024600001,
+            "timing_s/gen": 48.34427536499993,
+            "timing_s/update_actor": 3.4824299130000327,
+            "rollout_corr/policy_tokens": 41645.0,
+            "perf/total_num_tokens": 68724.0,
+            "step": 3,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 51.59095163500001,
+            "timing_s/gen": 47.392848405999985,
+            "timing_s/update_actor": 3.441650428999992,
+            "rollout_corr/policy_tokens": 39716.0,
+            "perf/total_num_tokens": 69187.0,
+            "step": 4,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 39.33410889000015,
+            "timing_s/gen": 35.580715774000055,
+            "timing_s/update_actor": 3.0871827389999,
+            "rollout_corr/policy_tokens": 40605.0,
+            "perf/total_num_tokens": 68869.0,
+            "step": 5,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 34.71958143000006,
+            "timing_s/gen": 31.23444718299993,
+            "timing_s/update_actor": 2.852129783999999,
+            "rollout_corr/policy_tokens": 43449.0,
+            "perf/total_num_tokens": 65345.0,
+            "step": 6,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 48.76615471199989,
+            "timing_s/gen": 44.555752844999915,
+            "timing_s/update_actor": 3.453175341999895,
+            "rollout_corr/policy_tokens": 44811.0,
+            "perf/total_num_tokens": 73487.0,
+            "step": 7,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 50.56156309900007,
+            "timing_s/gen": 45.524717609999925,
+            "timing_s/update_actor": 3.4532591409999895,
+            "rollout_corr/policy_tokens": 44695.0,
+            "perf/total_num_tokens": 72836.0,
+            "step": 8,
+            "save_checkpoint": 0.8259770160000244
+          }
+        ],
+        "metrics_sha256": "13764ceefbe07f3ef39fc11cb385760985e9af42d92b86dbe079b4b6c3cf99d2"
+      },
+      "candidate": {
+        "seconds_process": 411.84864099800006,
+        "allocated_bytes": 12142084608,
+        "reserved_bytes": 12314476544,
+        "driver_peak_bytes": 12907970560,
+        "sampled_peak_bytes": 12907970560,
+        "sample_count": 7085,
+        "pid": 11957,
+        "semantic_result_sha256": "3ac04139aaed2012ef93dde00f8646926521fa46c775a356d4e20527e582028e",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 24696061952,
+          "expandable_segments": true,
+          "alloc_retries": 0
+        },
+        "command": {
+          "variant": "candidate",
+          "phase": "train",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/repo",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"
+          },
+          "cublas_workspace": ":4096:8",
+          "memory_windows": "0",
+          "deterministic": "1",
+          "eval_checkpoint": null,
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "8f27a9793d181c8ba9130ad07f194bd35e7a98a1ea25a5b997ab7d66c5b70d36",
+            "llm_tokens/chess/triton_quant.py": "da06c1d30ce0b6b017b9e61d8763740ee432fd53f416dea5cae554d97708b26a",
+            "llm_tokens/chess/projection_precision.py": "a3d58322fe3a865ac583e342a494f64fca78ee7b35929bd147a969be24df89d2",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140",
+            "llm_tokens/chess/rollout_mask.py": "025a464b4fff28c0e1a85d8ab61c8abb28266d894d5e772329a99d79cebe635e",
+            "llm_tokens/chess/triton_rope.py": "102ba356670554d3e7750423993c47c8c3be6d241b43b214c9639a479d6ab158"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "1",
+            "CHESS_BITEXACT_EVAL_RETURN": "1",
+            "CHESS_BITEXACT_E4M3": "1",
+            "CHESS_BITEXACT_MASK": "1",
+            "CHESS_BITEXACT_KV_COPY": "1",
+            "CHESS_BITEXACT_ALLOCATOR_MIB": "23552",
+            "CHESS_BITEXACT_ROPE": "1",
+            "CHESS_BITEXACT_SWIGLU": "1"
+          }
+        },
+        "cpu_segment_trace": {
+          "seconds": 0.05162608499995258,
+          "calls": 32
+        },
+        "steps": [
+          {
+            "timing_s/step": 47.206852301000026,
+            "timing_s/gen": 42.78331438600003,
+            "timing_s/update_actor": 3.7169510410001294,
+            "rollout_corr/policy_tokens": 39446.0,
+            "perf/total_num_tokens": 66180.0,
+            "step": 1,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 36.089955247000034,
+            "timing_s/gen": 32.47291142499989,
+            "timing_s/update_actor": 3.0212312850001126,
+            "rollout_corr/policy_tokens": 39444.0,
+            "perf/total_num_tokens": 62556.0,
+            "step": 2,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 49.21021551099989,
+            "timing_s/gen": 45.06915561599999,
+            "timing_s/update_actor": 3.4561529959999007,
+            "rollout_corr/policy_tokens": 41645.0,
+            "perf/total_num_tokens": 68724.0,
+            "step": 3,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 48.48061124700007,
+            "timing_s/gen": 44.353680650000115,
+            "timing_s/update_actor": 3.444801431999622,
+            "rollout_corr/policy_tokens": 39716.0,
+            "perf/total_num_tokens": 69187.0,
+            "step": 4,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 38.027930131000176,
+            "timing_s/gen": 34.3556033320001,
+            "timing_s/update_actor": 3.0655908500002624,
+            "rollout_corr/policy_tokens": 40605.0,
+            "perf/total_num_tokens": 68869.0,
+            "step": 5,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 33.77440688500019,
+            "timing_s/gen": 30.35868127599997,
+            "timing_s/update_actor": 2.837304910000057,
+            "rollout_corr/policy_tokens": 43449.0,
+            "perf/total_num_tokens": 65345.0,
+            "step": 6,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 46.47520878599971,
+            "timing_s/gen": 42.35256783900013,
+            "timing_s/update_actor": 3.4353949630003626,
+            "rollout_corr/policy_tokens": 44811.0,
+            "perf/total_num_tokens": 73487.0,
+            "step": 7,
+            "save_checkpoint": 0.0
+          },
+          {
+            "timing_s/step": 47.48055498799977,
+            "timing_s/gen": 42.5336682799998,
+            "timing_s/update_actor": 3.435763785999825,
+            "rollout_corr/policy_tokens": 44695.0,
+            "perf/total_num_tokens": 72836.0,
+            "step": 8,
+            "save_checkpoint": 0.8233897449999859
+          }
+        ],
+        "metrics_sha256": "13764ceefbe07f3ef39fc11cb385760985e9af42d92b86dbe079b4b6c3cf99d2"
+      },
+      "paired_faster_count": 6,
+      "n_pairs": 6,
+      "speedup": 1.0522786206337515,
+      "elapsed_reduction_fraction": 0.049681348274724035
+    },
+    "eval": {
+      "proof": {
+        "segment_exact": true,
+        "n_segments": [
+          236,
+          236
+        ],
+        "trace_sha256": [
+          "48572f94a266e5bbbdc62e6df1d1561a4432ba448a6f9a6db282c77b1f722ca3",
+          "48572f94a266e5bbbdc62e6df1d1561a4432ba448a6f9a6db282c77b1f722ca3"
+        ],
+        "puzzles": 1484,
+        "binary_outcomes": 11872,
+        "complete_terminal_eval": true
+      },
+      "times": [
+        {
+          "n": 48,
+          "mean": 63.23092008189587,
+          "median": 62.27417650949974,
+          "minimum": 25.399558277000324,
+          "maximum": 142.15020011900015
+        },
+        {
+          "n": 48,
+          "mean": 44.42866293441665,
+          "median": 43.521956491999845,
+          "minimum": 24.201866342999892,
+          "maximum": 96.95593559000008
+        }
+      ],
+      "exact": true,
+      "below_25gib": true,
+      "faster": true,
+      "baseline": {
+        "seconds_process": 3053.453439761,
+        "allocated_bytes": 29157866496,
+        "reserved_bytes": 41590718464,
+        "driver_peak_bytes": 42123395072,
+        "sampled_peak_bytes": 42123395072,
+        "sample_count": 60541,
+        "pid": 13023,
+        "semantic_result_sha256": "6ad52a7c9c0aa3d424949504c389ed023a6c0dce1b18d8fb83b46cf1ebdc9a8c",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 42404806656,
+          "expandable_segments": false,
+          "alloc_retries": 5
+        },
+        "command": {
+          "variant": "baseline",
+          "phase": "eval",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/base",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {},
+          "cublas_workspace": null,
+          "memory_windows": "0",
+          "deterministic": "0",
+          "eval_checkpoint": "/var/lib/perf-bitexact/acceptance/baseline/train/checkpoint/global_step_8",
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "affffa4fecf81ebcf25d5e91f18b2ec6234a6377dafa16cb1d23c941ce328a4e",
+            "llm_tokens/chess/triton_quant.py": "8ec154f8319d72468ebda4dfcc59257be45952ba404fc4963d0bb8526808deb6",
+            "llm_tokens/chess/projection_precision.py": "10b8ccc2e12da91b103d9a64757c596dbb3e12c71b1d7c626121cd088dae150b",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "0",
+            "CHESS_BITEXACT_EVAL_RETURN": "0",
+            "CHESS_BITEXACT_E4M3": "0",
+            "CHESS_BITEXACT_MASK": "0",
+            "CHESS_BITEXACT_KV_COPY": "0",
+            "CHESS_BITEXACT_ROPE": "0",
+            "CHESS_BITEXACT_SWIGLU": "0"
+          }
+        },
+        "cpu_segment_trace": {
+          "seconds": 0.38140787600877957,
+          "calls": 236
+        },
+        "batches": [
+          69.51304614599985,
+          61.6548380940003,
+          65.37330677700038,
+          66.66130841199993,
+          56.82015450400013,
+          67.25103297400028,
+          75.97175742199988,
+          61.17172338099999,
+          62.75413721099994,
+          42.482027262999964,
+          59.39036444500016,
+          49.22431799300011,
+          59.29470270799993,
+          67.52904227499994,
+          60.44095227900016,
+          80.779770611,
+          43.05958100199996,
+          68.42105590499978,
+          53.17038881600001,
+          31.86558130200001,
+          64.3278777129999,
+          65.04466159100002,
+          63.16835141199999,
+          42.36697195100032,
+          98.50424582300002,
+          60.10534798500021,
+          65.02529688100003,
+          45.62497522299964,
+          25.399558277000324,
+          64.55569838300016,
+          66.91109227300012,
+          69.39620448799997,
+          60.336025866000455,
+          62.22357188499973,
+          57.678015831000266,
+          66.67772077600057,
+          62.32478113399975,
+          54.81800904699958,
+          63.56163688000015,
+          60.871225296000375,
+          142.15020011900015,
+          60.08885474199997,
+          93.49425522399997,
+          73.68847160200039,
+          59.9072179449995,
+          57.63092552299986,
+          64.74350059399967,
+          61.63037994699971
+        ],
+        "shared_checkpoint_sha256": "8ea419959c4a29d661ae59c10f3e2e76f984beccaed804759794ebb1dfa7436c"
+      },
+      "candidate": {
+        "seconds_process": 2150.1668341820005,
+        "allocated_bytes": 18475794944,
+        "reserved_bytes": 19560136704,
+        "driver_peak_bytes": 20092813312,
+        "sampled_peak_bytes": 20092813312,
+        "sample_count": 42470,
+        "pid": 18963,
+        "semantic_result_sha256": "6ad52a7c9c0aa3d424949504c389ed023a6c0dce1b18d8fb83b46cf1ebdc9a8c",
+        "allocator": {
+          "allocator_backend": "native",
+          "allowed_bytes": 24696061952,
+          "expandable_segments": true,
+          "alloc_retries": 0
+        },
+        "command": {
+          "variant": "candidate",
+          "phase": "eval",
+          "steps": 8,
+          "repo": "/var/lib/perf-bitexact/repo",
+          "capture_segments": "1",
+          "eval_batches": 48,
+          "allocator": {
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"
+          },
+          "cublas_workspace": null,
+          "memory_windows": "0",
+          "deterministic": "0",
+          "eval_checkpoint": "/var/lib/perf-bitexact/acceptance/baseline/train/checkpoint/global_step_8",
+          "sha256": {
+            "rl/verl/workers/rollout/hf_rollout.py": "8f27a9793d181c8ba9130ad07f194bd35e7a98a1ea25a5b997ab7d66c5b70d36",
+            "llm_tokens/chess/triton_quant.py": "da06c1d30ce0b6b017b9e61d8763740ee432fd53f416dea5cae554d97708b26a",
+            "llm_tokens/chess/projection_precision.py": "a3d58322fe3a865ac583e342a494f64fca78ee7b35929bd147a969be24df89d2",
+            "rl/verl/reward_function_multiturn.py": "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140",
+            "llm_tokens/chess/rollout_mask.py": "025a464b4fff28c0e1a85d8ab61c8abb28266d894d5e772329a99d79cebe635e",
+            "llm_tokens/chess/triton_rope.py": "102ba356670554d3e7750423993c47c8c3be6d241b43b214c9639a479d6ab158"
+          },
+          "flags": {
+            "CHESS_BITEXACT_KV": "1",
+            "CHESS_BITEXACT_EVAL_RETURN": "1",
+            "CHESS_BITEXACT_E4M3": "1",
+            "CHESS_BITEXACT_MASK": "1",
+            "CHESS_BITEXACT_KV_COPY": "1",
+            "CHESS_BITEXACT_ALLOCATOR_MIB": "23552",
+            "CHESS_BITEXACT_ROPE": "1",
+            "CHESS_BITEXACT_SWIGLU": "1"
+          }
+        },
+        "cpu_segment_trace": {
+          "seconds": 0.38622239899359556,
+          "calls": 236
+        },
+        "batches": [
+          48.363552110000455,
+          42.84441099700052,
+          44.886331233999954,
+          46.487826284999755,
+          40.23820988800071,
+          46.79228923899973,
+          51.238880905999395,
+          42.775567614000465,
+          43.170804276000126,
+          32.538744533999306,
+          41.63082799899985,
+          35.102976250999745,
+          41.81241978399976,
+          46.61278491200028,
+          42.597680676999516,
+          55.36758111099971,
+          30.978135338000357,
+          46.8266663860004,
+          37.86890830199991,
+          30.13148189200001,
+          44.333040698999866,
+          45.050789618000636,
+          44.53961658099979,
+          30.864501715000188,
+          67.72250654099935,
+          42.22285370699956,
+          44.603019784000026,
+          32.69324698500077,
+          24.201866342999892,
+          44.61536121999961,
+          46.19304711699988,
+          47.332919770000444,
+          42.447238011999616,
+          43.626932162999765,
+          41.19585870100036,
+          46.225931601999946,
+          43.66194966600051,
+          39.58723368200026,
+          44.60609394599942,
+          42.93763700499949,
+          96.95593559000008,
+          42.44036854600017,
+          64.33916340199994,
+          50.7739600699997,
+          42.199983565000366,
+          40.68162708299951,
+          44.840077183000176,
+          43.416980820999925
+        ],
+        "shared_checkpoint_sha256": "8ea419959c4a29d661ae59c10f3e2e76f984beccaed804759794ebb1dfa7436c"
+      },
+      "paired_faster_count": 48,
+      "n_pairs": 48,
+      "speedup": 1.4232010577323508,
+      "elapsed_reduction_fraction": 0.2973585885374873
+    }
+  },
+  "preliminary": {
+    "acceptance/compare-probe": {
+      "exact": true,
+      "memory_gate_passed": true,
+      "proof": {
+        "cases": [
+          {
+            "case": "native-train",
+            "draws": 5,
+            "rows": 128,
+            "width": 332,
+            "raw_logit_values": 54400
+          },
+          {
+            "case": "native-eval-wide",
+            "draws": 4,
+            "rows": 256,
+            "width": 656,
+            "raw_logit_values": 87040
+          },
+          {
+            "case": "native-growth",
+            "draws": 134,
+            "rows": 4,
+            "width": 311,
+            "raw_logit_values": 45560
+          },
+          {
+            "case": "native-tail",
+            "draws": 1,
+            "rows": 1,
+            "width": 124,
+            "raw_logit_values": 85
+          }
+        ]
+      },
+      "nvml_peak_bytes": {
+        "baseline": 16932405248,
+        "candidate": 13736345600
+      }
+    },
+    "final/compare-train": {
+      "exact": false,
+      "memory_gate_passed": false,
+      "proof": {
+        "segment_exact": false,
+        "n_segments": [
+          32,
+          32
+        ],
+        "trace_sha256": [
+          "ba4b10d3243b541d3e0191ed2e5757180bec03e744c14d8055e014c126fcd8b4",
+          "1bb8afdb0f5dd5c4feb8569b6bf3f24192dfb3d9b9534703a2996ab5c375936f"
+        ],
+        "first_different_segment": 5,
+        "per_step_metrics_exact": false,
+        "checkpoint_fields": {
+          "version": true,
+          "model": false,
+          "optimizer": false,
+          "scheduler": true,
+          "rollout_rng": false,
+          "validation_rng": true,
+          "treatment_identity": true
+        },
+        "all_step_times": [
+          [
+            40.467129132000025,
+            32.69399441799999,
+            37.31416392199998,
+            40.97076441799999,
+            32.092000172999974,
+            34.609252448999996,
+            41.245989824999924,
+            43.88083159100006
+          ],
+          [
+            39.38569282799995,
+            34.72405226600006,
+            26.094778799999972,
+            37.72772768699997,
+            32.45593399699999,
+            37.717480161000026,
+            38.18623590099992,
+            39.02536216400006
+          ]
+        ],
+        "step_sample": "middle steps (excludes first warm-up and final checkpoint save)"
+      },
+      "nvml_peak_bytes": {
+        "baseline": 41974497280,
+        "candidate": 42161143808
+      }
+    }
+  },
+  "kernel_checks": {
+    "compare-aa2-aa3": {
+      "field_equality": {
+        "captured_fields": true,
+        "dlogits": true,
+        "forward_microbatches": true,
+        "full_logits": true,
+        "grad_norm": false,
+        "grad_preclip": false,
+        "post_cpu_rng": true,
+        "post_cuda_rng": true,
+        "post_model": false,
+        "post_optimizer": false,
+        "post_scheduler": true,
+        "pre_model": true,
+        "pre_optimizer": true,
+        "pre_scheduler": true
+      },
+      "grad_norms": [
+        [
+          0.08090508729219437
+        ],
+        [
+          0.08090683072805405
+        ]
+      ],
+      "changed_gradient_tensors": 125,
+      "changed_model_tensors": 111
+    },
+    "compare-det1-det2": {
+      "field_equality": {
+        "captured_fields": true,
+        "dlogits": true,
+        "forward_microbatches": true,
+        "full_logits": true,
+        "grad_norm": true,
+        "grad_preclip": true,
+        "post_cpu_rng": true,
+        "post_cuda_rng": true,
+        "post_model": true,
+        "post_optimizer": true,
+        "post_scheduler": true,
+        "pre_model": true,
+        "pre_optimizer": true,
+        "pre_scheduler": true
+      },
+      "grad_norms": [
+        [
+          0.08090094476938248
+        ],
+        [
+          0.08090094476938248
+        ]
+      ],
+      "changed_gradient_tensors": 0,
+      "changed_model_tensors": 0
+    },
+    "compare-det1-candidate": {
+      "field_equality": {
+        "captured_fields": true,
+        "dlogits": true,
+        "forward_microbatches": true,
+        "full_logits": true,
+        "grad_norm": true,
+        "grad_preclip": true,
+        "post_cpu_rng": true,
+        "post_cuda_rng": true,
+        "post_model": true,
+        "post_optimizer": true,
+        "post_scheduler": true,
+        "pre_model": true,
+        "pre_optimizer": true,
+        "pre_scheduler": true
+      },
+      "grad_norms": [
+        [
+          0.08090094476938248
+        ],
+        [
+          0.08090094476938248
+        ]
+      ],
+      "changed_gradient_tensors": 0,
+      "changed_model_tensors": 0
+    },
+    "kernel-stock": {
+      "sdpa": [
+        2,
+        1,
+        1
+      ],
+      "embedding": [
+        1
+      ]
+    },
+    "kernel-deterministic": {
+      "sdpa": [
+        1,
+        1,
+        1
+      ],
+      "embedding": [
+        1
+      ]
+    },
+    "quant-full.log": "{\"device\": \"NVIDIA A100-SXM4-40GB\", \"capability\": [8, 0], \"scale_words\": 2139095041, \"bf16_tensor_words\": 21296352, \"mlp_and_gradient_bytes\": 436224, \"mismatches\": 0}",
+    "mask.log": "ROLLOUT_MASK_PASS device=cuda words=110797333 sdpa_pairs=8",
+    "rope.log": "{\"device\": \"NVIDIA A100-SXM4-40GB\", \"primitive_bf16_words\": 5110272, \"checkpoint\": {\"layer_calls\": 144, \"draws\": 12, \"raw_logit_values\": 4080}, \"mismatches\": 0}",
+    "fused-cache.log": "TURN_CACHE_PASS device=cuda model=model/final",
+    "cache-mask.log": "TURN_CACHE_PASS device=cuda model=model/final",
+    "dispatch": {
+      "MASK": {
+        "native-train": {
+          "prefill": 1,
+          "decode": 4
+        },
+        "native-eval-wide": {
+          "prefill": 1,
+          "decode": 3
+        },
+        "native-growth": {
+          "prefill": 1,
+          "decode": 133
+        }
+      },
+      "ROPE": {
+        "native-train": {
+          "prefill": 12,
+          "decode": 48
+        },
+        "native-eval-wide": {
+          "prefill": 12,
+          "decode": 36
+        },
+        "native-growth": {
+          "prefill": 12,
+          "decode": 1596
+        },
+        "native-tail": {
+          "prefill": 12,
+          "decode": 0
+        }
+      }
+    }
+  },
+  "source_sha256": {
+    "llm_tokens/chess/projection_precision.py": "a3d58322fe3a865ac583e342a494f64fca78ee7b35929bd147a969be24df89d2",
+    "llm_tokens/chess/rollout_kv.py": "ac2164da87ebd416111f21c4992b46c1255b5dbb2418fa339eb14f38424c7761",
+    "llm_tokens/chess/rollout_mask.py": "025a464b4fff28c0e1a85d8ab61c8abb28266d894d5e772329a99d79cebe635e",
+    "llm_tokens/chess/triton_quant.py": "da06c1d30ce0b6b017b9e61d8763740ee432fd53f416dea5cae554d97708b26a",
+    "llm_tokens/chess/triton_rope.py": "102ba356670554d3e7750423993c47c8c3be6d241b43b214c9639a479d6ab158",
+    "rl/verl/workers/rollout/hf_rollout.py": "8f27a9793d181c8ba9130ad07f194bd35e7a98a1ea25a5b997ab7d66c5b70d36",
+    "scripts/ablation_50m_m1m2/check_validation_scores.py": "cad5abcc8a865da73b7974929db82ba325420c473967455bdaee0479f3009b6a",
+    "scripts/chess_grpo/check_bitexact_quant.py": "43844859c5adb547086b389bb11939d65b62f6615e2e1c9ab446a1826403d115",
+    "scripts/chess_grpo/check_bitexact_rope.py": "295d26dd51f999b6c4ec3d97cbf680161c0c826119c9641aeca74346ee264db8",
+    "scripts/chess_grpo/check_rollout_mask.py": "4e1a11429a4d38d602ba87c86219ecec2fc9102470747ea81715309d98460320",
+    "scripts/chess_grpo/check_turn_cache.py": "65a68d04b49481ec9e8b9a5c08cfed4ccb84dd0c4bb8218403b1e2c240dafab2",
+    "scripts/chess_grpo/perf_bitexact/compare.py": "c16b8487920c24b59ee747962bd6e59b2f8720d19d543b2154e1e9af3cc2f8e9",
+    "scripts/chess_grpo/perf_bitexact/fixed_update.py": "b3477d23d613537e2e2f94b39e1e6696b73c512dccf3eb4d121c31693aa68ecf",
+    "scripts/chess_grpo/perf_bitexact/monitor.py": "ff07e93cb3ff16fb87a998010e4c656bb8a2294205b906803abc348758195907",
+    "scripts/chess_grpo/perf_bitexact/phase.py": "8d7129d4f0e76ec63622453604d2fd24916ff4263ed05ebbf9698d4b89d2f93e",
+    "scripts/chess_grpo/perf_bitexact/run.sh": "1be2e30dd76fd04bd386bfd3559bdc5599fbe1c7a37ffec4360b9909dcfb967b",
+    "scripts/chess_grpo/perf_bitexact/kernel_replay.py": "db32fb833053c356f41cfed51ce9fb85e80fda3cb26113305446021b10860e5d"
+  },
+  "torch": "2.9.1+cu129",
+  "cuda": "12.9",
+  "evidence_archive": {
+    "file": "evidence.tar.gz",
+    "sha256": "cf345ba1e5ecc5dd4232cada35b91caba60a4c411ea468c90af9482621af6770"
+  }
+}

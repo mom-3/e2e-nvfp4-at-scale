@@ -19,14 +19,15 @@ to perform generation.
 """
 
 import contextlib
+import os
 
 import torch
 import torch.distributed
 from tensordict import TensorDict
 from torch import nn
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
-from transformers import GenerationConfig
-from transformers.cache_utils import Cache, StaticCache
+from transformers import GenerationConfig, __version__ as transformers_version
+from transformers.cache_utils import Cache, DynamicCache, StaticCache
 
 from verl import DataProto
 from verl.utils.device import get_device_name, get_torch_device
@@ -277,6 +278,62 @@ class _PrefixCache(Cache):
         return keys, values
 
 
+class _TurnDynamicCache(DynamicCache):
+    """Owned KV for one HF sample/greedy call. Attention sees only the written prefix."""
+
+    _GROWTH = 128
+
+    def __init__(self, limit, *, fused_copy=False):
+        super().__init__()
+        self.limit = limit
+        self._slabs = []
+        self._bases = []
+        self._append_one = None
+        if fused_copy:
+            from llm_tokens.chess.rollout_kv import append_one_if_supported
+            self._append_one = append_one_if_supported
+
+    def update(self, key_states, value_states, layer_idx, cache_kwargs=None):
+        start = self.get_seq_length(layer_idx)
+        num_columns = key_states.size(-2)
+        end = start + num_columns
+        if end > self.limit:
+            raise ValueError(f"Chess turn KV length {end} exceeds the segment limit {self.limit}")
+        first = layer_idx == len(self._slabs)
+        if first or end > self._slabs[layer_idx].size(-2):
+            previous_capacity = end if first else self._slabs[layer_idx].size(-2)
+            capacity = min(self.limit, max(end, previous_capacity + self._GROWTH))
+            batch, heads, _, width = key_states.shape
+            slab = key_states.new_empty((2, batch, heads, capacity, width))
+            if first:
+                self._slabs.append(slab)
+                self._bases.append(slab.unbind(0))
+            else:
+                slab[..., :start, :].copy_(self._slabs[layer_idx][..., :start, :])
+                self._slabs[layer_idx] = slab
+                self._bases[layer_idx] = slab.unbind(0)
+        else:
+            slab = self._slabs[layer_idx]
+
+        key_base, value_base = self._bases[layer_idx]
+        if not (num_columns == 1 and self._append_one is not None
+                and self._append_one(key_states, value_states, slab, start)):
+            key_base.narrow(2, start, num_columns).copy_(key_states)
+            value_base.narrow(2, start, num_columns).copy_(value_states)
+        keys = key_base.narrow(2, 0, end)
+        values = value_base.narrow(2, 0, end)
+        if layer_idx == 0:
+            self._seen_tokens = end
+        if first:
+            self.key_cache.append(keys)
+            self.value_cache.append(values)
+            # Preserve prefill SDPA layout. Only our slab outlives this call's packed QKV.
+            return key_states, value_states
+        self.key_cache[layer_idx] = keys
+        self.value_cache[layer_idx] = values
+        return keys, values
+
+
 class CUDATurnRollout(HFRollout):
     """Generate chess segments with the CUDA KV cache and behavior-token log probabilities."""
 
@@ -287,6 +344,41 @@ class CUDATurnRollout(HFRollout):
         super().__init__(module, config)
         self.device = next(module.parameters()).device
         self.collect_log_probs = collect_log_probs
+        # The eager sampler exercises hundreds of distinct allocation sizes per turn.
+        # Bound the native allocator's retained blocks across rollout, update and eval.
+        budget_mib = os.environ.get("CHESS_BITEXACT_ALLOCATOR_MIB")
+        if budget_mib is not None and self.device.type == "cuda":
+            total_bytes = torch.cuda.mem_get_info(self.device)[1]
+            fraction = int(budget_mib) * 2**20 / total_bytes
+            if not 0 < fraction <= 1 or torch.cuda.get_allocator_backend() != "native":
+                raise ValueError("CHESS_BITEXACT_ALLOCATOR_MIB requires a positive in-device budget and native CUDA allocator")
+            current = torch.cuda.get_per_process_memory_fraction(self.device)
+            torch.cuda.set_per_process_memory_fraction(min(current, fraction), self.device)
+        # The pinned native Qwen3 SDPA expands grouped K/V to new contiguous
+        # tensors. Other attention treatments can consume the raw cache strides.
+        request_kv = os.environ.get("CHESS_BITEXACT_KV") == "1"
+        request_mask = os.environ.get("CHESS_BITEXACT_MASK") == "1" and self.device.type == "cuda"
+        native_dynamic = (
+            (request_kv or request_mask)
+            and transformers_version == "4.51.3"
+            and getattr(module, "_projection_precision_mode", None) == "nvfp4"
+            and module.config.model_type == "qwen3"
+            and module.config._attn_implementation == "sdpa"
+            and module.config.num_attention_heads > module.config.num_key_value_heads > 1
+            and module.config.sliding_window is None
+            and module.generation_config.num_beams == 1
+            and module.generation_config.num_return_sequences == 1
+            and module.generation_config.penalty_alpha is None
+            and not any(hasattr(layer.self_attn, "_chess_attention_options") for layer in module.model.layers)
+        )
+        self._turn_kv = request_kv and native_dynamic
+        self._fused_kv_copy = (self._turn_kv and self.device.type == "cuda"
+                               and os.environ.get("CHESS_BITEXACT_KV_COPY") == "1")
+        self._turn_mask = False
+        if request_mask and native_dynamic:
+            from llm_tokens.chess.rollout_mask import install_rollout_mask
+            self._turn_mask = install_rollout_mask(module.model)
+        self._score_free_return = os.environ.get("CHESS_BITEXACT_EVAL_RETURN") == "1"
         seed = int(config.get("seed", 42))
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
         self.compile_decode = bool(config.get("compile_decode", False))
@@ -349,6 +441,9 @@ class CUDATurnRollout(HFRollout):
         for start in range(0, len(prompts), cap):
             rows = slice(start, start + cap)
             limits = {}
+            if self._turn_mask and not manual:
+                from llm_tokens.chess.rollout_mask import canonical_padding
+                limits["left_padding"] = canonical_padding(prompts.batch["attention_mask"][rows], self.device)
             if collect_full:
                 limits["collect_full_log_probs"] = True
             if manual and "response_token_limit" in prompts.batch:
@@ -375,9 +470,19 @@ class CUDATurnRollout(HFRollout):
         return DataProto.concat(chunks)
 
     def _generate_hf(self, *, input_ids, attention_mask, pad_id, stops, do_sample, temperature, max_tokens, need_scores,
-                     collect_full_log_probs=False):
+                     collect_full_log_probs=False, left_padding=None):
         kwargs = dict(temperature=temperature, top_k=0, top_p=1.0) if do_sample else {}
         gen_cfg_kwargs = dict(do_sample=do_sample, pad_token_id=pad_id, eos_token_id=stops, **kwargs)
+        structured = need_scores or not self._score_free_return
+        cache_args = {}
+        if self._turn_kv:
+            # The last sampled token is never fed back. Each environment turn gets fresh storage.
+            cache_args["past_key_values"] = _TurnDynamicCache(input_ids.size(1) + max_tokens - 1,
+                                                              fused_copy=self._fused_kv_copy)
+        if left_padding is not None:
+            if not cache_args:
+                cache_args["past_key_values"] = DynamicCache()
+            cache_args["past_key_values"]._chess_left_padding = left_padding
         devices = [self.device.index] if self.device.type == "cuda" else []
         device_rng = torch.cuda if devices else torch
         with torch.random.fork_rng(devices=devices):
@@ -385,11 +490,14 @@ class CUDATurnRollout(HFRollout):
             output = self.module.generate(
                 input_ids=input_ids, attention_mask=attention_mask,
                 generation_config=GenerationConfig(**gen_cfg_kwargs),
-                max_new_tokens=max_tokens, output_scores=need_scores, return_dict_in_generate=True, use_cache=True,
+                max_new_tokens=max_tokens, output_scores=need_scores, return_dict_in_generate=structured,
+                use_cache=True, **cache_args,
             )
+            del cache_args  # Score-free evaluation can release all per-turn slabs here.
             self.generator.set_state(device_rng.get_rng_state(*devices))
 
-        responses = output.sequences[:, input_ids.size(1):]
+        sequences = output.sequences if structured else output
+        responses = sequences[:, input_ids.size(1):]
         stop_mask = torch.isin(responses, torch.tensor(stops, device=self.device))
         positions = torch.arange(responses.size(1), device=self.device)
         lengths = torch.where(stop_mask, positions + 1, responses.size(1)).amin(dim=1)

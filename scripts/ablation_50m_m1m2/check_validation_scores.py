@@ -130,7 +130,7 @@ def run(condition, sft, controller, rollout_module, retained, repeats):
 
     def traced_generate(*args, **kwargs):
         generated = original_gen(*args, **kwargs)
-        history.append(sum(score.numel() * score.element_size() for score in (generated.scores or ())))
+        history.append(sum(score.nbytes for score in (getattr(generated, "scores", None) or ())))
         return generated
 
     snapshots = {}

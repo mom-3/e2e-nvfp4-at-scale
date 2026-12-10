@@ -1,5 +1,37 @@
 # Single-A100 W4A4 rollout and terminal-eval efficiency
 
+## Isolated A100 acceptance
+
+On a single A100-SXM4-40GB, the final opt-in configuration passed the rollout, full training-state, terminal-outcome and process-memory gates below. The control used pristine commit `912f054`. Both runs loaded the same clean 50M SFT, native SDPA, seed 42, BF16 backward, 16×8 training and 32×8 evaluation. Training used deterministic PyTorch algorithms and `CUBLAS_WORKSPACE_CONFIG=:4096:8` on both sides. Terminal evaluation used standard eager inference on the **same saved eight-step learner**, SHA-256 `8ea419959c4a29d661ae59c10f3e2e76f984beccaed804759794ebb1dfa7436c`. [Run receipt, measured pairs and source hashes](results/perf_bitexact_a100/acceptance.json) · [Per-phase hashes, per-puzzle outcomes and driver records](results/perf_bitexact_a100/evidence.tar.gz)
+
+| Measured workload | Pristine | Candidate | Change |
+|---|---:|---:|---:|
+| GRPO seconds/step, mean of steps 2–7 | 44.206 | 42.010 | 4.97% less time |
+| Terminal seconds/batch, mean of all 48 | 63.231 | 44.429 | 29.74% less time |
+| Terminal process time, minutes including setup | 50.89 | 35.84 | 15.05 min saved |
+| Driver peak during real GRPO, GiB | 37.910 | 12.021 | |
+| Driver peak during terminal eval, GiB | 39.230 | 18.713 | |
+| Maximum across all acceptance phases, GiB | 39.230 | **18.713** | strict limit 25 |
+
+**What matched.** On four focused prompts/batches, all 187,085 raw logit values and corresponding post-transform scores, generated IDs, stop lengths, chosen log-probs and sampler RNG states matched. The cases covered the real 256×656 first-turn prefill, a 134-draw forced cache growth, ordinary train sampling and a singleton. The eight real updates matched across all 32 segments, per-step diagnostics, FP32 master weights, AdamW, scheduler, and rollout and validation RNG. Terminal eval matched all **11,872 ordered binary outcomes on 1,484 puzzles**, all 236 segment traces and their RNG states. The candidate was faster on 6/6 warm training pairs and 48/48 terminal pairs. Individual pairs and the host tracing cost are in the receipt. The trainer skipped online validation in the eight-step measurement. A separate train–validation–train replay checked the score-free return. These timings describe one paired canary on one checkpoint and seed.
+
+**Why the deterministic training control was necessary.** Under stock settings, the first five rollout segments agreed and the first update changed the weights. Two pristine replays of precisely the same learner inputs disagreed on 125/135 pre-clip gradients (norms 0.0809050873 and 0.0809068307). Five isolated replays of the actual last-layer attention backward produced 2 distinct dQ hashes with identical operands. dK, dV and the isolated embedding gradients each produced one. Deterministic backward reduced dQ to one hash and all 135 gradients and AdamW states matched in the fixed-batch A/B. Stock full-run timings after trajectories diverged cannot measure a speedup at equal work. [Fixed-update replay](scripts/chess_grpo/perf_bitexact/fixed_update.py) · [Isolated backward replay](scripts/chess_grpo/perf_bitexact/kernel_replay.py)
+
+**What met the memory limit.** A preliminary run with owned slabs, score-free return, simplified scales, quantized-only SwiGLU, paired RoPE and the direct mask still reached 39.266 GiB. Its training tensors peaked at 11.30 GiB allocated. The final run also used the one-launch K/V append, expandable segments and a 23 GiB native caching-allocator budget. The driver-reported process maximum includes CUDA overhead. The 23 GiB setting controls PyTorch allocation only. Timings and peaks above are for the complete configuration. The isolated tests verified 2,139,095,041 scale encodings, 21,296,352 BF16 quantizer outputs, 110,797,333 mask words, eight masked SDPA pairs, and 5,110,272 paired rotary output words.
+
+Set the following in the **new** learner and evaluator processes before importing the chess modules. All code switches default off. Other attention treatments retain their existing cache and mask paths.
+
+```bash
+export CHESS_BITEXACT_KV=1 CHESS_BITEXACT_KV_COPY=1 CHESS_BITEXACT_EVAL_RETURN=1
+export CHESS_BITEXACT_SWIGLU=1 CHESS_BITEXACT_E4M3=1
+export CHESS_BITEXACT_MASK=1 CHESS_BITEXACT_ROPE=1
+export CHESS_BITEXACT_ALLOCATOR_MIB=23552 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+```
+
+[Harness](scripts/chess_grpo/perf_bitexact/run.sh) · [Cache and score-free sampling](rl/verl/workers/rollout/hf_rollout.py) · [Quantization](llm_tokens/chess/triton_quant.py) · [Mask](llm_tokens/chess/rollout_mask.py) · [Rotary](llm_tokens/chess/triton_rope.py)
+
+## Pre-canary engineering analysis
+
 **Test KV cache ownership first. Keep the existing HF sampler and attention calls.** On the largest first-turn terminal batch, the V cache keeps **7.688 GiB** of packed projection storage alive for **1.922 GiB** of values. Inside each turn, every subsequent decode step copies the entire growing K and V history. Both costs can be attacked while keeping every row, token position, sampling draw and attention extent. Carrying that same cache *across* an environment turn failed an exactness test.
 
 ### Baseline and budget

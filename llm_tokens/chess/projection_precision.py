@@ -2,6 +2,7 @@
 
 from functools import cache
 import logging
+import os
 import weakref
 
 import torch
@@ -387,6 +388,8 @@ def install(model, mode, backward_mode="fp32"):
         raise ValueError(mode)
     if backward_mode not in BACKWARD_MODES:
         raise ValueError(backward_mode)
+    quantized_only_swiglu = os.environ.get("CHESS_BITEXACT_SWIGLU") == "1"
+    paired_rope = mode == "nvfp4" and os.environ.get("CHESS_BITEXACT_ROPE") == "1"
 
     # Deduplicate activation quantization across sibling projections that share
     # the exact same input tensor (q/k/v and gate/up): 7 -> 4 quantizes/layer
@@ -511,8 +514,14 @@ def install(model, mode, backward_mode="fp32"):
             gate.is_cuda and gate.shape[-1] <= 4096 and gate.shape[-1] % 16 == 0
             and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
         ):
+            has_hooks = module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks
+            if quantized_only_swiglu and not torch.is_grad_enabled() and not has_hooks:
+                from llm_tokens.chess.triton_quant import swiglu_nvfp4_quantized_op
+                q_act = swiglu_nvfp4_quantized_op(gate, up)
+                q_weight, _ = get_quantized_weight(module.down_proj, module.down_proj.weight)
+                return F.linear(q_act, q_weight)
             act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
-            if module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks:
+            if has_hooks:
                 cache_q_act(act_bf16, q_act)
                 return module.down_proj(act_bf16)
             return linear_with_quantized_input(module.down_proj, act_bf16, q_act)
@@ -560,7 +569,15 @@ def install(model, mode, backward_mode="fp32"):
             k = attn.k_norm(k.reshape(shape)).transpose(1, 2)
             v = v.reshape(shape).transpose(1, 2)
             cos, sin = position_embeddings
-            q, k = apply_rotary_pos_emb(q, k, cos, sin)
+            rotary = apply_rotary_pos_emb
+            if (paired_rope and q.is_cuda and backend == "sdpa" and not attn.training
+                    and not torch.is_grad_enabled() and not torch.compiler.is_compiling()
+                    and not attn._forward_hooks and not attn._forward_pre_hooks
+                    and not hasattr(attn, "_chess_attention_options")):
+                from llm_tokens.chess.triton_rope import paired_rotary, supports_paired_rotary
+                if supports_paired_rotary(q, k, cos, sin):
+                    rotary = paired_rotary
+            q, k = rotary(q, k, cos, sin)
             if past_key_value is not None:
                 k, v = past_key_value.update(
                     k, v, attn.layer_idx, {"sin": sin, "cos": cos, "cache_position": cache_position},
