@@ -1,0 +1,49 @@
+{
+  "benchmark": {
+    "B1": {
+      "file": "test_B1.parquet",
+      "puzzles": 310
+    },
+    "B2": {
+      "file": "test_B2.parquet",
+      "puzzles": 299
+    },
+    "B3": {
+      "file": "test_B3.parquet",
+      "puzzles": 267
+    },
+    "B4": {
+      "file": "test_B4-checked.parquet",
+      "puzzles": 288
+    },
+    "B5": {
+      "file": "test_B5.parquet",
+      "puzzles": 320
+    }
+  },
+  "checkpoint_step": 800,
+  "lag": 0,
+  "metrics": {
+    "val-chess/B1/pass@1": 0.2625,
+    "val-chess/B1/pass@8": 0.5967741935483871,
+    "val-chess/B1/puzzles": 310,
+    "val-chess/B2/pass@1": 0.1479933110367893,
+    "val-chess/B2/pass@8": 0.4080267558528428,
+    "val-chess/B2/puzzles": 299,
+    "val-chess/B3/pass@1": 0.06835205992509363,
+    "val-chess/B3/pass@8": 0.2209737827715356,
+    "val-chess/B3/puzzles": 267,
+    "val-chess/B4/pass@1": 0.022135416666666668,
+    "val-chess/B4/pass@8": 0.10416666666666667,
+    "val-chess/B4/puzzles": 288,
+    "val-chess/B5/pass@1": 0.005078125,
+    "val-chess/B5/pass@8": 0.01875,
+    "val-chess/B5/puzzles": 320,
+    "val-chess/overall/pass@1": 0.10234164420485176,
+    "val-chess/overall/pass@8": 0.27088948787061995,
+    "val-chess/overall/puzzles": 1484
+  },
+  "precision": "bf16",
+  "samples_per_puzzle": 8,
+  "seed": 42
+}
