@@ -1,6 +1,7 @@
 """Check the two 50M archive configs and the pilot forward/backward paths on CPU."""
 
 import argparse
+import inspect
 import math
 import tempfile
 import time
@@ -42,7 +43,8 @@ def check_precision(mode):
     if w4a16:
         assert "forward" not in vars(layer.input_layernorm)
         assert "forward" not in vars(layer.post_attention_layernorm)
-        assert "forward" not in vars(layer.mlp)
+        swiglu = inspect.getclosurevars(layer.mlp.forward.__func__).nonlocals["apply_swiglu"]
+        assert "FusedSwiGLUNVFP4" not in swiglu.__code__.co_names
 
     proj = layer.self_attn.o_proj
     x = torch.randn(2, 5, 64, requires_grad=True)
@@ -63,10 +65,17 @@ def check_precision(mode):
 
     with patch.object(precision, "quantize", wraps=precision.quantize) as calls:
         ids = torch.tensor([[1, 2, 3]])
-        model(ids, use_cache=False).logits.sum().backward()
+        with patch.object(precision.FusedMultiProjection, "apply",
+                          wraps=precision.FusedMultiProjection.apply) as packed_forward:
+            model(ids, use_cache=False).logits.sum().backward()
+        assert packed_forward.call_count == 1 and packed_forward.call_args.args[5] == "bf16"
         with torch.no_grad():
             model(ids, use_cache=False)
             precision.refresh_quantized_weights(model)
+        packed = layer.mlp._fused_gate_up_weight_buf
+        expected_gate_up = torch.cat([precision.quantize_eager(p.weight, "nvfp4", weight=True)
+                                      for p in (layer.mlp.gate_proj, layer.mlp.up_proj)])
+        assert torch.equal(packed, expected_gate_up)
         if w4a16:
             assert calls.call_args_list and all(c.kwargs["weight"] for c in calls.call_args_list)
     print(f"forward={mode} backward=bf16 CPU forward/backward/decode-buffer checks passed")
