@@ -503,21 +503,26 @@ def install(model, mode, backward_mode="fp32"):
             return orig_forward(hidden_states)
         return rmsnorm_forward
 
-    def make_fused_mlp_forward(mlp):
-        def mlp_forward(module, x):
-            gate, up = fused_multi_linear(module, (module.gate_proj, module.up_proj), x, "_fused_gate_up_weight")
-            if (
-                mode == "nvfp4" and gate.is_cuda
-                and gate.shape[-1] <= 4096 and gate.shape[-1] % 16 == 0
-                and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
-            ):
-                act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
-                if module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks:
-                    cache_q_act(act_bf16, q_act)
-                    return module.down_proj(act_bf16)
-                return linear_with_quantized_input(module.down_proj, act_bf16, q_act)
-            return module.down_proj(module.act_fn(gate) * up)
-        return mlp_forward
+    def swiglu_down(module, gate, up):
+        return module.down_proj(module.act_fn(gate) * up)
+
+    def nvfp4_swiglu_down(module, gate, up):
+        if (
+            gate.is_cuda and gate.shape[-1] <= 4096 and gate.shape[-1] % 16 == 0
+            and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
+        ):
+            act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
+            if module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks:
+                cache_q_act(act_bf16, q_act)
+                return module.down_proj(act_bf16)
+            return linear_with_quantized_input(module.down_proj, act_bf16, q_act)
+        return swiglu_down(module, gate, up)
+
+    apply_swiglu = nvfp4_swiglu_down if mode == "nvfp4" else swiglu_down
+
+    def mlp_forward(module, x):
+        gate, up = fused_multi_linear(module, (module.gate_proj, module.up_proj), x, "_fused_gate_up_weight")
+        return apply_swiglu(module, gate, up)
 
     def install_fused_qkv(attn):
         # Keep the upstream API and honor individual projection hooks. Q, K and V
@@ -586,8 +591,8 @@ def install(model, mode, backward_mode="fp32"):
             if mode == "nvfp4" and leaf in ("input_layernorm", "post_attention_layernorm"):
                 module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
             module.register_forward_hook(bf16_output)
-        if isinstance(module, Qwen3MLP) and mode != "nvfp4_w4a16":
-            module.forward = MethodType(make_fused_mlp_forward(module), module)
+        if isinstance(module, Qwen3MLP):
+            module.forward = MethodType(mlp_forward, module)
             groups.append((module, (module.gate_proj, module.up_proj), "_fused_gate_up_weight"))
         if isinstance(module, Qwen3Attention) and transformers.__version__ == "4.51.3":
             install_fused_qkv(module)
