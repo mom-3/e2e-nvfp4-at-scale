@@ -1,0 +1,214 @@
+{
+  "model_parameters": [
+    "--params",
+    "47288832",
+    "--bf16-params",
+    "47245312",
+    "--unpacked",
+    "102912",
+    "--bf16-unpacked",
+    "59392",
+    "--outer-scales",
+    "84",
+    "--residual-bits",
+    "32",
+    "--batch",
+    "128",
+    "--train-tokens",
+    "79090",
+    "--decode-tokens",
+    "53521",
+    "--extra-forward-tokens",
+    "79090",
+    "--prefill-tokens",
+    "25000"
+  ],
+  "minimum_gbps_to_deliver_every_update": {
+    "bf16": 8.387778149308465,
+    "nvfp4": 2.5099202379717536
+  },
+  "pipeline": {
+    "bf16": {
+      "learner_seconds": 0.011957221523455998,
+      "rollout_seconds": 0.090235489128,
+      "step_seconds": 0.090235489128
+    },
+    "nvfp4": {
+      "learner_seconds": 0.006981470949376,
+      "rollout_seconds": 0.08591209741957812,
+      "step_seconds": 0.08591209741957812
+    }
+  },
+  "examples": [
+    {
+      "budget": 0.01,
+      "transport": "fixed-delay",
+      "rl_gpu_hours": {
+        "bf16": 0.01,
+        "nvfp4": 0.01
+      },
+      "steps": {
+        "bf16": 199,
+        "nvfp4": 209
+      },
+      "crossings_gbps": [
+        0.2439842143358337,
+        1.0464741645937818,
+        1.0495009955113639,
+        3.630841975376862
+      ],
+      "supported_gbps": [
+        0.13105903358294477,
+        null
+      ],
+      "regions_gbps": [
+        [
+          0.13105903358294477,
+          0.2439842143358337,
+          "nvfp4"
+        ],
+        [
+          0.2439842143358337,
+          1.0464741645937818,
+          "bf16"
+        ],
+        [
+          1.0464741645937818,
+          1.0495009955113639,
+          "nvfp4"
+        ],
+        [
+          1.0495009955113639,
+          3.630841975376862,
+          "bf16"
+        ],
+        [
+          3.630841975376862,
+          null,
+          "nvfp4"
+        ]
+      ]
+    },
+    {
+      "budget": 0.01,
+      "transport": "latest-only",
+      "rl_gpu_hours": {
+        "bf16": 0.01,
+        "nvfp4": 0.01
+      },
+      "steps": {
+        "bf16": 199,
+        "nvfp4": 209
+      },
+      "crossings_gbps": [
+        0.3994180071099269,
+        8.387778149308465
+      ],
+      "supported_gbps": [
+        0.26211806716588953,
+        null
+      ],
+      "regions_gbps": [
+        [
+          0.26211806716588953,
+          0.3994180071099269,
+          "nvfp4"
+        ],
+        [
+          0.3994180071099269,
+          8.387778149308465,
+          "bf16"
+        ],
+        [
+          8.387778149308465,
+          null,
+          "nvfp4"
+        ]
+      ]
+    },
+    {
+      "budget": 0.028,
+      "transport": "fixed-delay",
+      "rl_gpu_hours": {
+        "bf16": 0.028,
+        "nvfp4": 0.028
+      },
+      "steps": {
+        "bf16": 558,
+        "nvfp4": 586
+      },
+      "crossings_gbps": [
+        0.16772310047392672,
+        0.4947802579628281
+      ],
+      "supported_gbps": [
+        0.13105903358294477,
+        null
+      ],
+      "regions_gbps": [
+        [
+          0.13105903358294477,
+          0.16772310047392672,
+          "bf16"
+        ],
+        [
+          0.16772310047392672,
+          0.4947802579628281,
+          "nvfp4"
+        ],
+        [
+          0.4947802579628281,
+          null,
+          "bf16"
+        ]
+      ]
+    },
+    {
+      "budget": 0.028,
+      "transport": "latest-only",
+      "rl_gpu_hours": {
+        "bf16": 0.028,
+        "nvfp4": 0.028
+      },
+      "steps": {
+        "bf16": 558,
+        "nvfp4": 586
+      },
+      "crossings_gbps": [
+        0.698981512442372
+      ],
+      "supported_gbps": [
+        0.26211806716588953,
+        null
+      ],
+      "regions_gbps": [
+        [
+          0.26211806716588953,
+          0.698981512442372,
+          "nvfp4"
+        ],
+        [
+          0.698981512442372,
+          null,
+          "bf16"
+        ]
+      ]
+    }
+  ],
+  "terminal_equal_step_70b_2_seconds": {
+    "metric": "unfiltered 555-puzzle B3+B4 pass@1",
+    "checkpoint_step": 600,
+    "coefficients_gbps": {
+      "bf16": 560.0,
+      "nvfp4": 157.5
+    },
+    "supported_gbps": [
+      8.75,
+      null
+    ],
+    "crossings_gbps": [],
+    "winner": "bf16",
+    "minimum_lead_pp": 0.02252252252252368,
+    "minimum_lead_at_gbps": 35.0
+  }
+}
