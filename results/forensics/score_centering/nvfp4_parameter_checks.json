@@ -1,0 +1,11 @@
+{
+  "precision": "nvfp4",
+  "threads": 2,
+  "num_parameters": 47288832,
+  "num_tensors": 135,
+  "max_recomputed_probability_abs_error": 0.0,
+  "torch_version": "2.14.1+cpu",
+  "tied_embeddings": false,
+  "max_primary_contrast_row_sum_abs": 1.0525434690489277e-15,
+  "coefficient_normalization": "uniform mean over all 8 x 32 states"
+}

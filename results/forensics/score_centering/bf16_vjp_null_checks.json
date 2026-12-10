@@ -1,0 +1,8 @@
+{
+  "direct_85_readout": {
+    "tim_relative_error": 1.7693743106489805e-11,
+    "stale_relative_error": 2.463369962701649e-13,
+    "on_policy_mean_head_score_norm": 1.3589990028402668e-15
+  },
+  "whole_learner_zero_score_norm": 1.4723172280102918e-15
+}
