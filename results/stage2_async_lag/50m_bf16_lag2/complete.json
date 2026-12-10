@@ -1,0 +1,1 @@
+{"run":"50m_bf16_lag2","precision":"bf16","rollout_precision":"null","lag":2,"steps":600,"completed_at":"2026-12-10T05:04:18Z"}
