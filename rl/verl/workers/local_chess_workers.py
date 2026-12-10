@@ -1,7 +1,6 @@
 """Single-device learner and versioned behavior policies for chess GRPO."""
 
 from contextlib import nullcontext
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +11,7 @@ from transformers import AutoModelForCausalLM, get_scheduler
 from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
+from llm_tokens.chess.rl_identity import checkpoint_identity, treatment_sha256, validate_checkpoint_identity
 from llm_tokens.chess.rope import assert_rotary_config
 from llm_tokens.chess.xla_ops import restore_tied_embeddings
 from verl import DataProto
@@ -47,6 +47,7 @@ class LocalChessWorkerGroup:
     def __init__(self, config, tokenizer, *, device, device_count=1, mesh=None):
         self.device = device
         self.config = config
+        self.treatment_identity = checkpoint_identity(config)
         self.tokenizer = tokenizer
         self.lag = int(config.rollout.get("policy_lag", 0))
         self.rollout_precision = rollout_forward_precision(config)
@@ -217,7 +218,10 @@ class LocalChessWorkerGroup:
         state = {
             "version": self.version, "lag": self.lag, "precision": self.config.model.forward_precision,
             "rollout_precision": self.rollout_precision,
-            "attention": asdict(self.attention_options), "ref_attention": asdict(self.ref_attention_options),
+            "loss_mode": self.treatment_identity["loss_mode"],
+            "backward_precision": self.treatment_identity["backward_precision"],
+            "treatment_identity": self.treatment_identity, "treatment_sha256": treatment_sha256(self.treatment_identity),
+            "attention": self.attention_options.record(), "ref_attention": self.ref_attention_options.record(),
             "model": self._model_state(), "snapshots": self.snapshots,
             "rollout_rng": self.rollout.generator.get_state(),
             "validation_rng": self.validation_rng,
@@ -230,18 +234,18 @@ class LocalChessWorkerGroup:
         staged.replace(path / self.checkpoint_name)
 
     def load_checkpoint(self, local_path, del_local_after_load=False):
-        state = torch.load(Path(local_path) / self.checkpoint_name, map_location="cpu", weights_only=True)
-        if (state["lag"] != self.lag or state["precision"] != self.config.model.forward_precision
-                or state.get("rollout_precision", state["precision"]) != self.rollout_precision):
-            raise ValueError("Checkpoint precision or lag differs from the configured run")
-        if (state.get("attention", asdict(AttentionOptions())) != asdict(self.attention_options)
-                or state.get("ref_attention", asdict(AttentionOptions())) != asdict(self.ref_attention_options)):
-            raise ValueError("Checkpoint attention differs from the configured run")
-        self._loaded_behavior_version = None
-        self.version = state["version"]
-        self.snapshots = state["snapshots"]
-        if self.lag and set(self.snapshots) != set(range(max(0, self.version - self.lag), self.version + 1)):
+        path = Path(local_path)
+        state = torch.load(path / self.checkpoint_name, map_location="cpu", weights_only=True,
+                           mmap=True if self.config.model.get("chess_ablation_arm") else None)
+        step_dir = path.parent.name
+        step = int(step_dir.removeprefix("global_step_")) if step_dir.startswith("global_step_") else None
+        validate_checkpoint_identity(state, self.config, expected_step=step)
+        version, snapshots = state["version"], state["snapshots"]
+        if self.lag and set(snapshots) != set(range(max(0, version - self.lag), version + 1)):
             raise ValueError("Checkpoint has an incomplete behavior-version ring")
+        self._loaded_behavior_version = None
+        self.version = version
+        self.snapshots = snapshots
         self.model.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.scheduler.load_state_dict(state["scheduler"])

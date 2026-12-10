@@ -30,7 +30,7 @@ def lag(arm):
 def overrides(arm):
     if arm not in ARMS:
         raise ValueError(arm)
-    flags = []
+    flags = [f"++actor_rollout_ref.model.chess_ablation_arm={arm}"]
     if arm in LOSS:
         flags.append(f"actor_rollout_ref.actor.policy_loss.loss_mode={LOSS[arm]}")
     if arm == "A06":

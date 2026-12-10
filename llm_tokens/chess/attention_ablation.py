@@ -15,6 +15,14 @@ class AttentionOptions:
     backend: str = "native"
     compute_dtype: str = "native"
     key_extent: int = 0
+    decode_tiling: str = "pilot"
+
+    def record(self):
+        """Preserve the on-disk identity of the original pilot geometry."""
+        result = {"backend": self.backend, "compute_dtype": self.compute_dtype, "key_extent": self.key_extent}
+        if self.decode_tiling != "pilot":
+            result["decode_tiling"] = self.decode_tiling
+        return result
 
     @classmethod
     def from_config(cls, cfg):
@@ -22,20 +30,43 @@ class AttentionOptions:
             cfg.get("attn_backend", "native"),
             cfg.get("attn_compute_dtype", "native"),
             cfg.get("attn_key_extent", 0),
+            cfg.get("attn_decode_tiling", "pilot"),
         )
         if result.backend not in ("native", "math") or result.compute_dtype not in ("native", "fp64"):
             raise ValueError(f"Unknown chess attention treatment: {result}")
         if result.key_extent not in (0, 2048):
             raise ValueError(f"Unsupported chess attention key extent: {result.key_extent}")
+        if result.decode_tiling not in ("pilot", "bounded"):
+            raise ValueError(f"Unknown math decode tiling: {result.decode_tiling}")
         if result.backend == "native" and result != cls():
-            raise ValueError("The attention dtype and key-extent treatments require the math backend")
+            raise ValueError("The attention dtype, key-extent and tiling treatments require the math backend")
         return result
 
 
-# Size every treated arm using the same 2048-key worst case, independent of the
-# selected dtype/extent. Slice only independent batch rows: never split a query,
-# head, or contraction dimension. One long row may exceed this soft limit.
+# The original long-query budget remains in force for every prefill, dense
+# learner pass and differentiable invocation.
 _CHUNK_ELEMENTS = 32 * 1024**2
+_DECODE_WORKSPACE_BYTES = 2 * 1024**3
+
+
+def _chunk_rows(options, heads, q_len, k_len, dim, *, grad_enabled, element_bytes):
+    regular = max(1, _CHUNK_ELEMENTS // (heads * max(2048, k_len) * max(q_len, dim)))
+    if options.decode_tiling != "bounded" or q_len != 1 or grad_enabled:
+        return regular
+    # Budget for the costlier of two treatments. A13 allocates full-width
+    # low-precision padding plus math SDPA's FP32 intermediates. FP64
+    # converts the real K/V extent after repeating low-precision GQA heads.
+    # Using this envelope for every arm keeps the batch splits matched.
+    fixed_width = max(2048, k_len)
+    padded_kv = k_len * element_bytes + fixed_width * (element_bytes + 4)
+    double_kv = k_len * (element_bytes + 8)
+    if options.key_extent and options.compute_dtype == "fp64":
+        double_kv = k_len * element_bytes + fixed_width * (element_bytes + 8)
+    kv_bytes = 2 * heads * dim * max(padded_kv, double_kv)
+    score_and_output_bytes = heads * (fixed_width * 24 + dim * 24)
+    rows = max(1, min(64, _DECODE_WORKSPACE_BYTES // (kv_bytes + score_and_output_bytes)))
+    # A small set of regular shapes reduces fragmentation in cached decode.
+    return 1 << (rows.bit_length() - 1)
 
 
 def _math_attention(q, k, v, mask, *, options, groups, scaling, is_causal):
@@ -90,8 +121,8 @@ def _dispatch(module, query, key, value, attention_mask, dropout=0.0, scaling=No
         _math_attention, options=options, groups=module.num_key_value_groups, scaling=scaling, is_causal=is_causal
     )
     batch, heads, q_len, dim = query.shape
-    per_row = heads * max(2048, key.size(-2)) * max(q_len, dim)
-    chunk_size = max(1, _CHUNK_ELEMENTS // per_row)
+    chunk_size = _chunk_rows(options, heads, q_len, key.size(-2), dim,
+                             grad_enabled=torch.is_grad_enabled(), element_bytes=query.element_size())
     checkpoint_scores = torch.is_grad_enabled() and any(t.requires_grad for t in (query, key, value))
     pieces = []
     for start in range(0, batch, chunk_size):

@@ -1063,7 +1063,10 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
         #     self.config.rollout.multi_turn.get("round_max_tokens", 128)
         # )
         # Carry vLLM's sampled-token log-probs through the turns (rollout.calculate_log_probs).
-        collect_logprobs = bool(self.config.rollout.get("calculate_log_probs", False))
+        skip_validation_scores = getattr(self.rollout, "skip_validation_scores", False)
+        collect_logprobs = bool(self.config.rollout.get("calculate_log_probs", False)) and not (
+            skip_validation_scores and prompts.meta_info.get("validate", False)
+        )
         collect_full = self.config.rollout.get("collect_full_log_probs", False) and not prompts.meta_info.get("validate", False)
         if collect_full and not collect_logprobs:
             raise ValueError("Full vocabulary collection needs chosen rollout log probabilities")
@@ -1152,7 +1155,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                         device=host_device,
                     )
 
-                    if host_device.type == "cpu" and is_validate:
+                    if is_validate and (host_device.type == "cpu" or skip_validation_scores):
                         dp_active.meta_info.update(validate=True, do_sample=prompts.meta_info.get("do_sample", True))
                     dp_active.meta_info["collect_full_log_probs"] = collect_full
 

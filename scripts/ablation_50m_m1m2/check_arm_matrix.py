@@ -1,33 +1,60 @@
 """Check the resolved ablation configuration and the identity of its clean SFT."""
 
 import argparse
-import hashlib
 from pathlib import Path
 
 from omegaconf import OmegaConf
 
-# Independent specification of the launch manifest. Each tuple is (loss, high
-# clip, lag, attention backend, compute dtype, key extent, collect vocabulary).
-BASE = ("vanilla", 0.2, 0, "native", "native", 0, False)
-EXPECTED = {
-    "A03": ("raw_pg", *BASE[1:]),
-    "A04": ("token_is", *BASE[1:]),
-    "A05": ("tis2", *BASE[1:]),
-    "A06": ("vanilla", 1e10, *BASE[2:]),
-    "A07": ("tis2_sc", *BASE[1:-1], True),
-    "A08": ("vanilla", 0.2, 0, "math", "native", 0, False),
-    "A09": ("vanilla", 0.2, 0, "math", "fp64", 0, False),
-    "A10": ("tis2", 0.2, 0, "math", "native", 0, False),
-    "A11": ("tis2", 0.2, 0, "math", "fp64", 0, False),
-    "A12": ("tis2", 0.2, 64, *BASE[3:]),
-    "A13": ("vanilla", 0.2, 0, "math", "native", 2048, False),
+from llm_tokens.chess.rl_identity import (
+    CLEAN_CONFIG_SHA256 as CONFIG_SHA, CLEAN_MODEL_SHA256 as MODEL_SHA, EXPECTED, input_sha256,
+)
+
+
+ROOT = Path(__file__).resolve().parents[2]
+# Direct bytes from the original pilot code.tar.gz (SHA256 a9b08bae96ce883e4cd47ab232debc738d9f21bb8260099113982b045a6b4b96).
+SCORER = "rl/verl/reward_function_multiturn.py"
+PILOT_SCORING_FILES = {
+    "rl/verl/utils/tokenizer.py": "e0454f63a4273a2ff3c3be795882fde3c20434cd4d36b474de71f22b115ea341",
+    "rl/verl/utils/__init__.py": "491e8b6c6aa19b06dafcb72e706b1a30e79783d302f7909d3032ae699da8ba9e",
+    SCORER: "777342193e54eef43c45465b36010a4acbd2b4671fef669206451cad185cc140",
+    "rl/verl/workers/reward_manager/batch.py": "dbdcc39f4443f60eadebbc9130dd9cefce2f9da73410f4bc8e554fdb16932bd5",
+    "rl/verl/trainer/ppo/reward.py": "b887c287939511b38a1af07a0293ca3ca056387a7028379cdc61cd5b77532e71",
+    "rl/verl/workers/reward_manager/__init__.py": "fffdb47c1e90965c97410e77450cb299a6f5521b403484c6f2d341fafd42cc35",
 }
-MODEL_SHA = "980f2d0c0345208b7daad8c9edfef5df99050d5bd6501d9aeb236c0e67b0af81"
-CONFIG_SHA = "78f2e4a772426f3ca9d4d6ba025168b1a01fc5fcd2ba0faf30e4fe68fbdb0bca"
+# Hash the generation/tokenizer inputs independently of the full clean SFT archive.
+PILOT_TOKENIZER_FILES = {
+    "tokenizer.py": "dda54137a071204ac60c2cc0e54d1d5e19c3a59d0e6f42686feea2b03880dc7f",
+    "tokenizer_config.json": "26f09fa9282ddfbfbd7c15c8e02ecc2cf9d0c8ca487ec0d49172bdc1a302fd9f",
+    "special_tokens_map.json": "803b05e0e15611d8fc9c3c159543939cdacd4bd6f225c6ea64aa5efa888c5e7b",
+    "vocab.json": "f2857dc7f704632254b28366c65e1f78f75bbc67b7e84f26d4b88162cf00859d",
+    "generation_config.json": "88e97f83ffc635548b6ecaeed1688bf9005dbcb40122d285f084b6cf8f849ea7",
+}
+
+
+def verify_scoring(cfg, sft):
+    fn = cfg.custom_reward_function
+    if (
+        Path(fn.path).resolve() != (ROOT / SCORER).resolve()
+        or fn.name != "compute_score_batch"
+        or cfg.reward_model.reward_manager != "batch"
+        or cfg.reward_model.enable
+        or fn.get("reward_kwargs")
+        or cfg.reward_model.get("reward_kwargs")
+    ):
+        raise ValueError("Reward entry point differs from the clean pilot's batch chess scorer")
+    if cfg.data.get("tokenizer") is not None or not cfg.data.trust_remote_code:
+        raise ValueError("Tokenizer selection differs from the clean SFT")
+    for base, pins in ((ROOT, PILOT_SCORING_FILES), (sft, PILOT_TOKENIZER_FILES)):
+        for name, digest in pins.items():
+            if input_sha256(base / name) != digest:
+                raise ValueError(f"Pilot input digest mismatch for {name}")
 
 
 def verify_config(arm, cfg, sft):
+    verify_scoring(cfg, sft)
     actor, model = cfg.actor_rollout_ref.actor, cfg.actor_rollout_ref.model
+    if model.get("chess_ablation_arm") != arm:
+        raise ValueError(f"Missing or incorrect model.chess_ablation_arm for {arm}")
     rollout = cfg.actor_rollout_ref.rollout
     got = (
         actor.policy_loss.loss_mode,
@@ -86,11 +113,7 @@ def verify_sft(sft):
     from transformers import AutoModelForCausalLM
 
     for name, expect in (("model.safetensors", MODEL_SHA), ("config.json", CONFIG_SHA)):
-        digest = hashlib.sha256()
-        with (sft / name).open("rb") as handle:
-            for block in iter(lambda: handle.read(1048576), b""):
-                digest.update(block)
-        if digest.hexdigest() != expect:
+        if input_sha256(sft / name) != expect:
             raise ValueError(f"Clean SFT digest mismatch for {name}")
     model = AutoModelForCausalLM.from_pretrained(sft, torch_dtype=torch.float32, attn_implementation="sdpa")
     assert_rotary_config(model, 1_000_000)

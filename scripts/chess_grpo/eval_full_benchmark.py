@@ -2,7 +2,6 @@
 
 import argparse
 from collections import defaultdict
-from dataclasses import asdict
 import hashlib
 import json
 import os
@@ -18,6 +17,7 @@ from transformers import AutoModelForCausalLM
 from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
+from llm_tokens.chess.rl_identity import checkpoint_identity, input_sha256, treatment_sha256, validate_checkpoint_identity
 from llm_tokens.chess.rope import assert_rotary_config
 from verl import DataProto
 from verl.trainer.main_ppo import create_rl_dataset
@@ -96,24 +96,23 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
     attention = AttentionOptions.from_config(actor_config.model)
     config.custom_reward_function.path = str(Path(__file__).resolve().parents[2] / "rl/verl/reward_function_multiturn.py")
     model_path = str(sft_export) if sft_export is not None else actor_config.model.path
-    tokenizer = hf_tokenizer(model_path, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.float32, attn_implementation="sdpa")
-    if actor_config.model.get("rope_theta") is not None:
-        assert_rotary_config(model, actor_config.model.rope_theta)
     step, lag = 0, None
     if checkpoint is not None:
         weights = checkpoint / "actor/learner.pt"
         state = torch.load(weights, map_location="cpu", weights_only=True, mmap=True)
         step = int(checkpoint.name.removeprefix("global_step_"))
-        if (state["version"] != step or state["lag"] != actor_config.rollout.get("policy_lag", 0)
-                or state["precision"] != actor_config.model.forward_precision
-                or state.get("rollout_precision", state["precision"]) != rollout_precision):
-            raise ValueError("Checkpoint step or precision differs from the evaluation configuration")
-        if state.get("attention", asdict(AttentionOptions())) != asdict(attention):
-            raise ValueError("Checkpoint attention differs from evaluation configuration")
-        model.load_state_dict(state["model"])
+        treatment = validate_checkpoint_identity(state, actor_config, expected_step=step)
         lag = state["lag"]
+    else:
+        treatment = checkpoint_identity(actor_config)
+    tokenizer = hf_tokenizer(model_path, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.float32, attn_implementation="sdpa")
+    if actor_config.model.get("rope_theta") is not None:
+        assert_rotary_config(model, actor_config.model.rope_theta)
+    if checkpoint is not None:
+        model.load_state_dict(state["model"])
         del state
+    learner_sha = input_sha256(weights) if checkpoint is not None and treatment["arm"] is not None else None
     require_finite(model.named_parameters(), step=step, phase="full_benchmark_checkpoint")
     prepare_training_model(model, rollout_precision, "adamw",
                            backward_mode=actor_config.model.get("backward_precision", "fp32"))
@@ -149,6 +148,13 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
                 file_stamp(path) for _, path in files
             ],
         }
+        if learner_sha is not None:
+            identity.update(
+                version=2, learner_sha256=learner_sha, treatment_sha256=treatment_sha256(treatment),
+                input_files={tier: input_sha256(path) for tier, path in files},
+                scorer_sha256=input_sha256(Path(config.custom_reward_function.path)),
+                code_commit=os.environ.get("CODE_COMMIT"),
+            )
         if per_puzzle:
             identity["puzzle_order_sha256"] = hashlib.sha256(json.dumps(order).encode()).hexdigest()
         if progress_path.exists():
@@ -195,11 +201,15 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
         print(f"FULL_BENCHMARK tier={tier} puzzles={expected}", flush=True)
     result = {
         "checkpoint_step": step, "precision": actor_config.model.forward_precision, "lag": lag,
-        "rollout_precision": rollout_precision, "attention": asdict(attention),
+        "rollout_precision": rollout_precision, "attention": attention.record(),
+        "loss_mode": treatment["loss_mode"], "backward_precision": treatment["backward_precision"],
+        "treatment_identity": treatment, "treatment_sha256": treatment_sha256(treatment),
         "batch_size": batch_size, "response_length": actor_config.rollout.response_length,
         "max_model_len": actor_config.rollout.max_model_len,
         "seed": seed, "samples_per_puzzle": samples, "benchmark": inputs, "metrics": tier_metrics(groups),
     }
+    if learner_sha is not None:
+        result["learner_sha256"] = learner_sha
     if per_puzzle:
         result["per_puzzle"] = puzzle_outcomes(order, groups, samples)
     return result

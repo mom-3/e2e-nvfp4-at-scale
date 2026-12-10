@@ -19,7 +19,7 @@ from verl.workers.fsdp_workers import ActorRolloutRefWorker
 from verl.workers.local_chess_workers import LocalChessWorkerGroup
 
 from arms import ARMS, lag, overrides
-from check_arm_matrix import verify_config, verify_sft
+from check_arm_matrix import PILOT_TOKENIZER_FILES, verify_config, verify_scoring, verify_sft
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,6 +30,7 @@ def composed_matrix(sft):
         initialize_config_dir(version_base=None, config_dir=str(ROOT / "rl/verl/trainer/config")),
     ):
         tmp = Path(working)
+        (tmp / "repo").symlink_to(ROOT, target_is_directory=True)
         # Intercept the actual shell entry point's argv, then compose those exact Hydra flags.
         python = tmp / "python"
         python.write_text('#!/bin/bash\nprintf "%s\\0" "$@"\n')
@@ -51,7 +52,38 @@ def composed_matrix(sft):
             cfg = compose(config_name="ppo_trainer", overrides=argv[2:-1])
             OmegaConf.resolve(cfg)
             verify_config(arm, cfg, sft)
+            if arm == "A03":
+                check_scorer_rejections(cfg, sft, tmp)
             yield arm, cfg
+
+
+def check_scorer_rejections(cfg, sft, temporary):
+    for path, value in (
+        ("custom_reward_function.name", "other_scorer"),
+        ("custom_reward_function.path", str(temporary / "other.py")),
+        ("reward_model.reward_manager", "naive"),
+        ("data.tokenizer", "different_tokenizer"),
+    ):
+        changed = OmegaConf.create(OmegaConf.to_container(cfg, resolve=True))
+        OmegaConf.update(changed, path, value, force_add=True)
+        try:
+            verify_scoring(changed, sft)
+        except ValueError:
+            continue
+        raise AssertionError(f"Accepted a changed scorer/tokenizer setting: {path}")
+    modified = temporary / "changed_tokenizer"
+    modified.mkdir()
+    for name in PILOT_TOKENIZER_FILES:
+        if name == "vocab.json":
+            (modified / name).write_bytes((sft / name).read_bytes() + b" ")
+        else:
+            (modified / name).symlink_to(sft / name)
+    try:
+        verify_scoring(cfg, modified)
+    except ValueError as err:
+        assert "vocab.json" in str(err)
+    else:
+        raise AssertionError("Accepted modified clean tokenizer bytes")
 
 
 def check_lag(lag_steps, snapshot_dir):
@@ -136,12 +168,18 @@ def check_terminal_command():
 
 
 def check_terminal_loader(cfg, sft):
+    from llm_tokens.chess.rl_identity import checkpoint_identity, treatment_sha256
     from scripts.chess_grpo import eval_full_benchmark as benchmark
 
     class StopAfterLoad(Exception):
         pass
 
+    treatment = checkpoint_identity(cfg.actor_rollout_ref)
+    fields = ("precision", "rollout_precision", "lag", "attention", "ref_attention", "loss_mode", "backward_precision")
+    metadata = {key: treatment[key] for key in fields}
+    metadata.update(version=600, treatment_identity=treatment, treatment_sha256=treatment_sha256(treatment))
     with (
+        patch.object(benchmark.torch, "load", return_value=metadata),
         patch.object(benchmark, "hf_tokenizer", return_value=None),
         patch.object(benchmark.AutoModelForCausalLM, "from_pretrained", side_effect=StopAfterLoad) as load,
     ):

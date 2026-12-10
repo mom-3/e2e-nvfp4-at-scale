@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 import torch
@@ -92,6 +93,25 @@ class AttentionChecks(unittest.TestCase):
                     dict(attn_backend="math", attn_key_extent=127)):
             with self.assertRaises(ValueError):
                 aa.AttentionOptions.from_config(cfg)
+
+    def test_bounded_batch_geometry(self):
+        self.assertEqual(aa.AttentionOptions().record(), dict(backend="native", compute_dtype="native", key_extent=0))
+        with self.assertRaises(ValueError):
+            aa.AttentionOptions.from_config(dict(attn_decode_tiling="bounded"))
+        for options in (MATH, FP64, FIXED):
+            bounded = replace(options, decode_tiling="bounded")
+            self.assertEqual(aa.AttentionOptions.from_config(dict(attn_backend="math", attn_decode_tiling="bounded")),
+                             replace(MATH, decode_tiling="bounded"))
+            self.assertEqual(bounded.record()["decode_tiling"], "bounded")
+            for k_len in (65, 257, 1025, 2048):
+                args = (8, 1, k_len, 128)
+                old = aa._chunk_rows(options, *args, grad_enabled=False, element_bytes=2)
+                new = aa._chunk_rows(bounded, *args, grad_enabled=False, element_bytes=2)
+                self.assertEqual((old, new), (16, 64 if k_len < 2048 else 32))
+                self.assertEqual(aa._chunk_rows(bounded, *args, grad_enabled=True, element_bytes=2), old)
+                prefill = (8, 256, k_len, 128)
+                self.assertEqual(aa._chunk_rows(bounded, *prefill, grad_enabled=False, element_bytes=2),
+                                 aa._chunk_rows(options, *prefill, grad_enabled=False, element_bytes=2))
 
     def test_live_reference_decode_and_rope(self):
         for opts in (MATH, FP64, FIXED):

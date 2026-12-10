@@ -9,12 +9,14 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
-from arms import ARMS, ROOT, vm_name
+from arms import ARMS, LOSS, ROOT, lag, vm_name
+from math_gate import MATH_ARMS, SFT_SHA, validate_decision
 
 PROJECT = "memorylayers"
 ACCOUNT = "tpu-runner@memory-layers.iam.gserviceaccount.com"
@@ -36,6 +38,8 @@ def gc(*args, check=True):
 
 
 def missing(message):
+    if any(s in message.lower() for s in ("401","403","forbidden","permission denied")):
+        return False
     return any(t in message.lower() for t in ("not found", "404", "no urls matched", "matched no objects"))
 
 
@@ -134,22 +138,125 @@ def delete_worker(arm, vm, commit):
     print(f"{arm} released {name} ({vm['id']})", flush=True)
 
 
+def expected_treatment(arm, tiling):
+    """Independently reconstruct the scientific treatment that the controller authorized."""
+    if arm not in ARMS or tiling not in ("bounded", "pilot") or (arm not in MATH_ARMS and tiling != "pilot"):
+        raise ValueError("Invalid arm or decode treatment")
+    native = dict(backend="native", compute_dtype="native", key_extent=0)
+    attention = dict(
+        backend="math" if arm in MATH_ARMS else "native",
+        compute_dtype="fp64" if arm in ("A09", "A11") else "native",
+        key_extent=2048 if arm == "A13" else 0,
+    )
+    if tiling == "bounded":
+        attention["decode_tiling"] = tiling
+    loss = LOSS.get(arm, "vanilla")
+    return dict(
+        schema=2,
+        arm=arm,
+        precision="nvfp4",
+        rollout_precision="nvfp4",
+        backward_precision="bf16",
+        loss_mode=loss,
+        clip_ratio_low=0.2,
+        clip_ratio_high=1e10 if arm == "A06" else 0.2,
+        clip_ratio_c=3.0,
+        tis_cap=2 if loss in ("tis2", "tis2_sc") else None,
+        lag=lag(arm),
+        attention=attention,
+        ref_attention=native,
+        attn_decode_tiling=tiling,
+        ref_attn_decode_tiling="pilot",
+        collect_full_log_probs=arm == "A07",
+        rope_theta=1_000_000,
+        rollout_seed=42,
+        sft_weights_sha256=SFT_SHA,
+        sft_config_sha256="78f2e4a772426f3ca9d4d6ba025168b1a01fc5fcd2ba0faf30e4fe68fbdb0bca",
+    )
+
+
+def signature(treatment):
+    return hashlib.sha256(
+        json.dumps(treatment, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def verified_final(arm, commit, files):
+    """Verify the actual GCS artifacts before releasing the instance and marking the run complete."""
+    with tempfile.TemporaryDirectory() as directory:
+        base = f"{ROOT}/{arm}/_revisions/{commit}"
+        gc("storage", "cp", *[f"{base}/{name}" for name in files], directory)
+        for name, manifest in files.items():
+            data = (Path(directory) / name).read_bytes()
+            if len(data) != manifest["bytes"] or hashlib.sha256(data).hexdigest() != manifest["sha256"]:
+                raise ValueError(f"{arm} integrity failure for {name}")
+        return json.loads((Path(directory) / "full_eval.json").read_text())
+
+
+def verify_completion(arm, commit, done):
+    files = done.get("artifacts", {})
+    required = {f"step_{s}.pt" for s in (1, 49, 50, 199, 200, 599, 600)}
+    snapshots = done.get("snapshots", {})
+    if (
+        (done.get("arm"), done.get("commit"), done.get("steps"), done.get("seed")) != (arm, commit, 600, 42)
+        or done.get("condition") != ARMS[arm]
+        or not str(done.get("instance_id", "")).isdigit()
+        or set(files) != {"full_eval.json", "metrics.jsonl", "train.log", "config.yaml"}
+        or not all(v["bytes"] > 0 and re.fullmatch(r"[a-f0-9]{64}", v["sha256"]) for v in files.values())
+        or set(snapshots) != required
+        or not all(type(v) is int and v > 0 for v in snapshots.values())
+        or not re.fullmatch(r"[a-f0-9]{64}", done.get("config_sha256", ""))
+    ):
+        raise ValueError(f"Invalid completion receipt for {arm}")
+    if arm in MATH_ARMS:
+        prefix = f"{commit}/math-gate"
+        decision = artifact("_cohort", f"{prefix}/decision.json")
+        if decision is None:
+            raise ValueError(f"{arm} lacks a revision-wide parity decision")
+        choice = validate_decision(
+            decision, lambda vote: artifact("_cohort", f"{prefix}/{vote}.json"), commit
+        )
+    else:
+        choice = "pilot"
+    expected = expected_treatment(arm, choice)
+    digest = signature(expected)
+
+    def check(record):
+        if (
+            record.get("treatment_sha256") != digest
+            or signature(record.get("treatment_identity")) != digest
+            or record.get("loss_mode") != expected["loss_mode"]
+            or record.get("backward_precision") != "bf16"
+        ):
+            raise ValueError(f"{arm} terminal treatment differs from the authorized recipe")
+
+    check(done)
+    report = verified_final(arm, commit, files)
+    check(report)
+    if not re.fullmatch("[0-9a-f]{64}", done.get("learner_sha256", "")) or done[
+        "learner_sha256"
+    ] != report.get("learner_sha256"):
+        raise ValueError(f"Final learner digest mismatch for {arm}")
+    if (
+        report.get("checkpoint_step"),
+        report.get("seed"),
+        report.get("batch_size"),
+        report.get("samples_per_puzzle"),
+    ) != (600, 42, 32, 8):
+        raise ValueError(f"Invalid step or evaluation budget in {arm} terminal benchmark")
+
+
 def reconcile(arm, commit, machines, startup, checksum, iteration):
     vm = machines.get(vm_name(arm))
-    done = artifact(arm, "complete.json")
+    done = artifact(arm, f"_revisions/{commit}/complete.json")
     if done:
-        files = done.get("artifacts", {})
-        if ((done.get("arm"), done.get("commit"), done.get("steps"), done.get("seed")) != (arm, commit, 600, 42)
-                or done.get("condition") != ARMS[arm] or not str(done.get("instance_id", "")).isdigit()
-                or set(files) != {"full_eval.json", "metrics.jsonl", "train.log", "config.yaml"}
-                or not all(v["bytes"] > 0 and len(v["sha256"]) == 64 for v in files.values())):
-            raise ValueError(f"Invalid completion receipt for {arm}")
+        verify_completion(arm,commit,done)
         if vm:
-            if str(done["instance_id"]) != vm["id"]:
-                raise ValueError(f"Completion for {arm} belongs to another VM lifetime")
+            # A late completion from a preempted producer can arrive after its replacement starts.
+            # The verified result completes this arm/revision; delete_worker rechecks the live ID and labels.
             delete_worker(arm, vm, commit)
         return "complete"
-    failed = artifact(arm, "failed.json")
+    failed = artifact(arm, f"_revisions/{commit}/failed.json")
     if failed and (failed.get("commit"), failed.get("arm")) == (commit, arm):
         if vm is None or (failed.get("instance_id") == vm["id"] and vm["status"] == "RUNNING"):
             if vm:
@@ -166,13 +273,13 @@ def reconcile(arm, commit, machines, startup, checksum, iteration):
 def status(arm, commit, machines):
     vm = machines.get(vm_name(arm))
     if not vm:
-        complete = artifact(arm, "complete.json")
-        failed = None if complete else artifact(arm, "failed.json")
+        complete = artifact(arm, f"_revisions/{commit}/complete.json")
+        failed = None if complete else artifact(arm, f"_revisions/{commit}/failed.json")
         return dict(arm=arm, vm=None, receipt=complete or failed)
-    health = artifact(arm, "status.json")
+    health = artifact(arm, f"_revisions/{commit}/status.json")
     if health and (health["instance_id"], health["commit"]) != (vm["id"], commit):
         health = None
-    startup = artifact(arm, "startup_ok.json")
+    startup = artifact(arm, f"_revisions/{commit}/startup_ok.json")
     ok = bool(startup and (startup["instance_id"], startup["commit"]) == (vm["id"], commit))
     return dict(arm=arm, vm=vm, startup_ok=ok, health=health)
 

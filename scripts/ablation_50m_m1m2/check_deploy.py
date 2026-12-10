@@ -151,7 +151,17 @@ class DeployTests(unittest.TestCase):
     def make_worker(self, directory, ident="123"):
         directory.mkdir(exist_ok=True)
         with patch.dict(os.environ, ARM="A12", CODE_COMMIT=COMMIT, INSTANCE_ID=ident, RUN_DIR=str(directory)):
-            return worker_state.Worker()
+            worker = worker_state.Worker()
+            # The separate check_checkpoint_identity suite exercises the genuine torch inner state validator.
+            treatment = launch.expected_treatment("A12","pilot")
+            digest = hashlib.sha256(json.dumps(treatment, sort_keys=True, separators=(",",":")).encode()).hexdigest()
+            worker.treatment = dict(treatment_identity=treatment,treatment_sha256=digest,loss_mode="tis2",
+                                    backward_precision="bf16",config_sha256="c"*64)
+            def verify(path,step):
+                if path.read_bytes() != f"actor/learner.pt at step {step}".encode():
+                    raise ValueError("Unexpected fixture inner payload")
+            worker.verify_inner = verify
+            return worker
 
     def training_state(self, worker, step):
         snapshots = worker.run / "forensics"
@@ -190,6 +200,17 @@ class DeployTests(unittest.TestCase):
             # Replacing the unversioned object must not change the restore.
             store.put(f"{a.remote}/{data['slot']}", b"not the committed generation")
             b = self.make_worker(root / "second", "456")
+            old = store.versions[pointer][-1]
+            for key, changed in (("treatment_sha256", "0"*64), ("loss_mode", "raw_pg"), ("backward_precision", "fp32")):
+                store.put(pointer,json.dumps({**data,key:changed}).encode())
+                with self.assertRaises(ValueError):
+                    b.restore()
+                self.assertFalse((b.run/"latest_checkpointed_iteration.txt").exists())
+            store.put(pointer,json.dumps({**data,"files":{**data["files"],"actor/learner.pt":"0"*64}}).encode())
+            with self.assertRaises(ValueError):
+                b.restore()
+            self.assertFalse((b.run/"global_step_50").exists())
+            store.put(pointer,old)
             b.restore()
             ck = "global_step_50/actor/learner.pt"
             self.assertEqual((a.run/ck).read_bytes(), (b.run/ck).read_bytes())
@@ -207,6 +228,14 @@ class DeployTests(unittest.TestCase):
                              precision="nvfp4", rollout_precision="nvfp4", lag=64,
                              attention=dict(backend="native", compute_dtype="native", key_extent=0),
                              metrics={"B3-B4/pass@1": .12})
+            eval_data["learner_sha256"]=hashlib.sha256((b.run/"global_step_600/actor/learner.pt").read_bytes()).hexdigest()
+            eval_data.update({k:v for k,v in b.treatment.items() if k!="config_sha256"})
+            eval_data.update(per_puzzle={f"B{i}":[dict(puzzle_id=f"p{i}",outcomes=[0]*8)] for i in range(1,6)},
+                             benchmark={f"B{i}":{"puzzles":1} for i in range(1,6)})
+            for key,value in (("loss_mode","raw_pg"),("backward_precision","fp32"),("per_puzzle",{}),("learner_sha256","f"*64)):
+                (b.run/"full_eval.json").write_text(json.dumps({**eval_data,key:value}))
+                with self.assertRaises(ValueError):
+                    b.finish()
             (b.run/"full_eval.json").write_text(json.dumps({**eval_data, "batch_size": 16}))
             with self.assertRaises(ValueError):
                 b.finish()
@@ -220,19 +249,84 @@ class DeployTests(unittest.TestCase):
                 contents = store.versions[b.remote + "/" + name][-1]
                 self.assertEqual(len(contents), props["bytes"])
                 self.assertEqual(hashlib.sha256(contents).hexdigest(), props["sha256"])
-            with patch.object(launch, "artifact", return_value=receipt):
+            with (
+                patch.object(launch, "artifact", return_value=receipt),
+                patch.object(launch, "verified_final", return_value=eval_data),
+            ):
                 self.assertEqual(launch.reconcile("A12", COMMIT, {}, None, "", 0), "complete")
-            for wrong in (dict(arm="A13"), dict(seed=43), dict(commit="bad"), dict(steps=599), dict(artifacts={}),
-                          dict(condition="n4-pg"), dict(instance_id="")):
-                with patch.object(launch, "artifact", return_value={**receipt, **wrong}), self.assertRaises(ValueError):
+                newer = dict(id="998877", zone="us-central1-b", status="RUNNING")
+                with patch.object(launch, "delete_worker") as release:
+                    self.assertEqual(
+                        launch.reconcile("A12", COMMIT, {vm_name("A12"): newer}, None, "", 0), "complete"
+                    )
+                    release.assert_called_once_with("A12", newer, COMMIT)
+                wrong = {**receipt["treatment_identity"], "loss_mode": "token_is"}
+                with self.assertRaises(ValueError):
+                    launch.verify_completion(
+                        "A12",
+                        COMMIT,
+                        {
+                            **receipt,
+                            "treatment_identity": wrong,
+                            "treatment_sha256": launch.signature(wrong),
+                            "loss_mode": "token_is",
+                        },
+                    )
+                with self.assertRaises(ValueError):
+                    launch.verify_completion("A12", COMMIT, {**receipt, "snapshots": {}})
+            with (
+                patch.object(
+                    launch, "verified_final", return_value={**eval_data, "backward_precision": "fp32"}
+                ),
+                self.assertRaises(ValueError),
+            ):
+                launch.verify_completion("A12", COMMIT, receipt)
+            for wrong in (
+                dict(arm="A13"),
+                dict(seed=43),
+                dict(commit="bad"),
+                dict(steps=599),
+                dict(artifacts={}),
+                dict(condition="n4-pg"),
+                dict(instance_id=""),
+            ):
+                with (
+                    patch.object(launch, "artifact", return_value={**receipt, **wrong}),
+                    self.assertRaises(ValueError),
+                ):
                     launch.reconcile("A12", COMMIT, {}, None, "", 0)
+
+    def test_actual_published_bytes(self):
+        originals = {
+            "full_eval.json": b'{"metrics":{"win":0.25}}',
+            "metrics.jsonl": b'{"step":600}',
+            "config.yaml": b"arm: A05",
+            "train.log": b"complete",
+        }
+        files = {
+            name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            for name, data in originals.items()
+        }
+
+        def copy(*args):
+            self.assertEqual(args[:2], ("storage", "cp"))
+            for uri in args[2:-1]:
+                name = uri.rsplit("/", 1)[-1]
+                self.assertEqual(uri, f"{ROOT}/A05/_revisions/{COMMIT}/{name}")
+                (Path(args[-1]) / name).write_bytes(originals[name])
+
+        with patch.object(launch, "gc", side_effect=copy):
+            self.assertEqual(launch.verified_final("A05", COMMIT, files)["metrics"]["win"], 0.25)
+            originals["train.log"] = b"bad data"
+            with self.assertRaises(ValueError):
+                launch.verified_final("A05", COMMIT, files)
 
     def test_telemetry_identity(self):
         store = ObjectStore()
         with tempfile.TemporaryDirectory() as td, patch.object(worker_state, "storage", store.copy):
             w = self.make_worker(Path(td) / "vm")
             self.training_state(w, 100)
-            (w.run/"startup_ok.json").write_text(json.dumps(w.identity))
+            (w.run / "startup_ok.json").write_text(json.dumps(w.identity))
             w.status("NVIDIA A100, GPU-123, 78, 14040, 40960")
             value = json.loads(store.versions[w.remote + "/status.json"][-1])
             self.assertEqual((value["arm"], value["instance_id"], value["last_step"]), ("A12", "123", 100))

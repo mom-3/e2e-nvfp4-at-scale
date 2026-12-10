@@ -16,7 +16,7 @@ INSTANCE_ID=$(metadata id)
 export ARM CODE_COMMIT INSTANCE_ID
 [[ "$ARM" =~ ^A(0[3-9]|1[0-3])$ && "$CODE_COMMIT" =~ ^[0-9a-f]{40}$ && "$CODE_SHA" =~ ^[0-9a-f]{64}$ ]]
 ROOT=gs://memorylayers/neon-chess-h100-50m/20261210/ablation-50m-m1m2
-REMOTE="$ROOT/$ARM"
+REMOTE="$ROOT/$ARM/_revisions/$CODE_COMMIT"
 BASE=gs://memorylayers/neon-chess-h100-50m
 export RUN_DIR="$WORK/run" MODEL_DIR="$WORK/model/final" PRECISION=nvfp4
 export PYTHONPATH="$WORK/repo:$WORK/repo/rl"
@@ -94,6 +94,17 @@ export POLICY_LAG
 python "$TOOLS/arms.py" "$ARM" overrides > "$WORK/overrides"
 mapfile -t overrides < "$WORK/overrides"
 overrides+=("++actor_rollout_ref.actor.chess_snapshot_dir=$RUN_DIR/forensics")
+case "$ARM" in
+    A08|A09|A10|A11|A13)
+        stage=decode_gate
+        choice=$(python "$TOOLS/math_gate.py" --arm "$ARM" --commit "$CODE_COMMIT" --model-dir "$MODEL_DIR" \
+            --work-dir "$WORK/math-gate")
+        [[ "$choice" == pilot || "$choice" == bounded ]]
+        overrides+=("++actor_rollout_ref.model.attn_decode_tiling=$choice")
+        echo "SHARED_DECODE_SCHEDULE $choice"
+        stage=assertions
+        ;;
+esac
 PILOT="$WORK/repo/scripts/pilot_50m/stage2.sh"
 bash "$PILOT" "${overrides[@]}" --cfg job --resolve > "$RUN_DIR/config.yaml"
 python "$TOOLS/check_arm_matrix.py" --arm "$ARM" --config "$RUN_DIR/config.yaml" --sft "$MODEL_DIR"
@@ -101,6 +112,8 @@ python - <<'PY'
 import json, os, torch
 from pathlib import Path
 import transformers
+from omegaconf import OmegaConf
+from llm_tokens.chess.rl_identity import checkpoint_identity, treatment_sha256
 assert transformers.__version__ == "4.51.3"
 assert torch.cuda.device_count() == 1 and "A100" in torch.cuda.get_device_name(0)
 x = torch.ones((512, 512), device="cuda", dtype=torch.bfloat16)
@@ -109,6 +122,10 @@ torch.cuda.synchronize()
 data = dict(arm=os.environ["ARM"], instance_id=os.environ["INSTANCE_ID"], commit=os.environ["CODE_COMMIT"],
             seed=42, cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(), torch=torch.__version__,
             transformers=transformers.__version__, assertions="resolved arm config + clean SFT + CUDA GEMM")
+config_path = Path(os.environ["RUN_DIR"]) / "config.yaml"
+identity = checkpoint_identity(OmegaConf.load(config_path).actor_rollout_ref)
+assert identity["arm"] == data["arm"]
+data.update(treatment_identity=identity, treatment_sha256=treatment_sha256(identity))
 (Path(os.environ["RUN_DIR"]) / "startup_ok.json").write_text(json.dumps(data)+"\n")
 print("ABLATION_STARTUP_OK", json.dumps(data), flush=True)
 PY
