@@ -1,0 +1,43 @@
+{
+  "run": "50m_nvfp4_lag2",
+  "version": 350,
+  "channels": 18432,
+  "epsilon": 1e-08,
+  "joint_majority": 353,
+  "joint_90pct": 280,
+  "gate": {
+    "majority_channels": 417,
+    "nine_tenths_channels": 310,
+    "share_of_epsilon_in_majority": 0.9240380525588989,
+    "median_relative_motion_majority": 0.01724134263969584,
+    "median_relative_motion_other": 0.003078712130430721
+  },
+  "up": {
+    "majority_channels": 422,
+    "nine_tenths_channels": 308,
+    "share_of_epsilon_in_majority": 0.9408518075942993,
+    "median_relative_motion_majority": 0.017747435682342237,
+    "median_relative_motion_other": 0.002989304290984941
+  },
+  "down": {
+    "majority_channels": 353,
+    "nine_tenths_channels": 304,
+    "share_of_epsilon_in_majority": 0.9582867622375488,
+    "median_relative_motion_majority": 0.01982530147591345,
+    "median_relative_motion_other": 0.003291991452748962
+  },
+  "joint_majority_by_layer": {
+    "0": 353,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0,
+    "8": 0,
+    "9": 0,
+    "10": 0,
+    "11": 0
+  }
+}

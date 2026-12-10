@@ -1,0 +1,51 @@
+{
+  "run": "50m_nvfp4_lag2",
+  "version": 400,
+  "channels": 18432,
+  "epsilon": 1e-08,
+  "joint_majority": 355,
+  "joint_90pct": 279,
+  "gate": {
+    "majority_channels": 420,
+    "nine_tenths_channels": 311,
+    "share_of_epsilon_in_majority": 0.9280266761779785,
+    "median_relative_motion_majority": 0.018571262607126864,
+    "median_relative_motion_other": 0.003295086488466543
+  },
+  "up": {
+    "majority_channels": 419,
+    "nine_tenths_channels": 317,
+    "share_of_epsilon_in_majority": 0.9379449486732483,
+    "median_relative_motion_majority": 0.01913334805779006,
+    "median_relative_motion_other": 0.0032093749075093373
+  },
+  "down": {
+    "majority_channels": 355,
+    "nine_tenths_channels": 302,
+    "share_of_epsilon_in_majority": 0.9613239765167236,
+    "median_relative_motion_majority": 0.02094123519185741,
+    "median_relative_motion_other": 0.0035253726324914647
+  },
+  "joint_majority_by_layer": {
+    "0": 355,
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0,
+    "5": 0,
+    "6": 0,
+    "7": 0,
+    "8": 0,
+    "9": 0,
+    "10": 0,
+    "11": 0
+  },
+  "overlap": {
+    "earlier": 350,
+    "earlier_channels": 353,
+    "later_channels": 355,
+    "union": 356,
+    "intersection": 352,
+    "jaccard": 0.9887640449438202
+  }
+}

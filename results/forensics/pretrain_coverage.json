@@ -1,0 +1,205 @@
+{
+  "named_prefix": "gs://memorylayers/neon-chess-h100-50m",
+  "stages": {
+    "anneal": {
+      "archives": 18,
+      "archive_bytes": 4700088320,
+      "members": 86,
+      "distinct_file_hashes": 84,
+      "estimated_snr_range": [
+        9.204740600199903,
+        10.318440094784235
+      ]
+    },
+    "legacy_pretrain": {
+      "archives": 5,
+      "archive_bytes": 4172267520,
+      "members": 16,
+      "distinct_file_hashes": 16,
+      "estimated_snr_range": [
+        10.172038411449956,
+        10.55794586722904
+      ]
+    },
+    "sft": {
+      "archives": 18,
+      "archive_bytes": 49716797440,
+      "members": 360,
+      "distinct_file_hashes": 288,
+      "estimated_snr_range": [
+        9.851951747409304,
+        10.489842445912478
+      ]
+    },
+    "wsd": {
+      "archives": 8,
+      "archive_bytes": 7943782400,
+      "members": 66,
+      "distinct_file_hashes": 60,
+      "estimated_snr_range": [
+        9.368938795241677,
+        10.574496299640867
+      ]
+    }
+  },
+  "archives": 49,
+  "raw_model_entries": 528,
+  "distinct_file_hashes": 448,
+  "alias_checks": 49,
+  "canonical_alias_matches": 49,
+  "bytewise_alias_matches": 36,
+  "additional_dec03_predecessor_archives": 4,
+  "sft_final_count": 18,
+  "sft_block_sample_abs_relative_snr_error_median": 0.002067011032308108,
+  "sft_block_sample_abs_relative_snr_error_max": 0.014582672015803322,
+  "sft_ends": [
+    {
+      "name": "10m_0.92B_nvfp4",
+      "exact_snr": 10.202227836009019,
+      "sampled_snr": 10.207363099007928,
+      "abs_relative_error": 0.0005033472180246967
+    },
+    {
+      "name": "10m_2.76B_nvfp4",
+      "exact_snr": 10.050050537893961,
+      "sampled_snr": 10.064175531080457,
+      "abs_relative_error": 0.001405464891269581
+    },
+    {
+      "name": "10m_9.2B_nvfp4",
+      "exact_snr": 9.934401971423124,
+      "sampled_snr": 10.079272097045537,
+      "abs_relative_error": 0.014582672015803322
+    },
+    {
+      "name": "20m_1.1B_nvfp4",
+      "exact_snr": 10.279116933992423,
+      "sampled_snr": 10.270960977975877,
+      "abs_relative_error": 0.0007934490938200645
+    },
+    {
+      "name": "20m_3.3B_nvfp4",
+      "exact_snr": 10.16483370003847,
+      "sampled_snr": 10.090801643355148,
+      "abs_relative_error": 0.007283154734055497
+    },
+    {
+      "name": "20m_11B_nvfp4",
+      "exact_snr": 10.002438776368466,
+      "sampled_snr": 9.959154893898868,
+      "abs_relative_error": 0.004327332907236636
+    },
+    {
+      "name": "50m_0.92B_nvfp4",
+      "exact_snr": 10.359825461095552,
+      "sampled_snr": 10.361575252292441,
+      "abs_relative_error": 0.00016890160972882207
+    },
+    {
+      "name": "50m_2.76B_nvfp4",
+      "exact_snr": 10.294072690907573,
+      "sampled_snr": 10.259771618050076,
+      "abs_relative_error": 0.0033321187723682755
+    },
+    {
+      "name": "50m_9.2B_nvfp4",
+      "exact_snr": 10.147385689649147,
+      "sampled_snr": 10.184671267602234,
+      "abs_relative_error": 0.0036744023626815725
+    },
+    {
+      "name": "10m_0.92B_bf16",
+      "exact_snr": 10.4439255358327,
+      "sampled_snr": 10.384405272921073,
+      "abs_relative_error": 0.005699031720152958
+    },
+    {
+      "name": "10m_2.7B_bf16",
+      "exact_snr": 10.330621290805823,
+      "sampled_snr": 10.316626534678448,
+      "abs_relative_error": 0.0013546867834396403
+    },
+    {
+      "name": "10m_9.2B_bf16",
+      "exact_snr": 10.327785773921033,
+      "sampled_snr": 10.24235344432272,
+      "abs_relative_error": 0.008272085756662384
+    },
+    {
+      "name": "20m_1.6B_bf16",
+      "exact_snr": 10.402644411601777,
+      "sampled_snr": 10.38800227627441,
+      "abs_relative_error": 0.0014075397320163496
+    },
+    {
+      "name": "20m_2.6B_bf16",
+      "exact_snr": 10.332044164942886,
+      "sampled_snr": 10.309826009949182,
+      "abs_relative_error": 0.00215041231328561
+    },
+    {
+      "name": "20m_11B_bf16",
+      "exact_snr": 10.331538291674308,
+      "sampled_snr": 10.29250165672337,
+      "abs_relative_error": 0.0037783952252681274
+    },
+    {
+      "name": "50m_0.69B_bf16",
+      "exact_snr": 10.454498781198671,
+      "sampled_snr": 10.469004501458071,
+      "abs_relative_error": 0.0013875098713949097
+    },
+    {
+      "name": "50m_2.3B_bf16",
+      "exact_snr": 10.347839987687916,
+      "sampled_snr": 10.32731391138313,
+      "abs_relative_error": 0.001983609751330606
+    },
+    {
+      "name": "50m_9.2B_bf16",
+      "exact_snr": 10.277610163719302,
+      "sampled_snr": 10.292692692680388,
+      "abs_relative_error": 0.001467513237107143
+    }
+  ],
+  "anneal_launcher_receipts": [
+    {
+      "file": "/tmp/startup-wsd-anneal-5m10m.sh",
+      "sha256": "6feed242f2dab9b6168df4f6ce5ff12bc9c9af53cd038ddffe74d38a597a545e",
+      "sources": [
+        {
+          "line": 59,
+          "source": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-5m-nvfp4/final.tar"
+        },
+        {
+          "line": 62,
+          "source": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-10m-nvfp4/final.tar"
+        }
+      ]
+    },
+    {
+      "file": "/tmp/startup-anneal-20m50m.sh",
+      "sha256": "3ec958ead3a62dd00e281de7903c5880f5ae8be73e454ccc1a368c593de61834",
+      "sources": [
+        {
+          "line": 30,
+          "source": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-20m-nvfp4-4x/final.tar"
+        },
+        {
+          "line": 33,
+          "source": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-50m-nvfp4-4x/final.tar"
+        }
+      ]
+    },
+    {
+      "file": "/tmp/startup-anneal-50m.sh",
+      "sha256": "3f632addce5561e70220ad45a399e95b9fd5448fc2fb24689b274c6c15e75e3a",
+      "sources": [
+        {
+          "line": 30,
+          "source": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-50m-nvfp4-4x/final.tar"
+        }
+      ]
+    }
+  ]
+}

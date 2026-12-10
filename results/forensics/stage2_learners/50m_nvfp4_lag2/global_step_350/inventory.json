@@ -1,0 +1,14 @@
+{
+  "run": "50m_nvfp4_lag2",
+  "version": 350,
+  "lag": 2,
+  "input": "/tmp/forensics_ckpts/stage2_learners/50m_nvfp4_lag2/global_step_350/actor/learner.pt",
+  "input_sha256": "10d272e9736a0347b207edf8e9c7994f6156c1b63813e7504b8fe43f79821355",
+  "input_bytes": 1135216964,
+  "sft_sha256": "089e302f5ffc04d2d9c1b67205833e6c0a4b8f4473891e620975decde5cb3cdf",
+  "snapshot_versions": [
+    348,
+    349,
+    350
+  ]
+}

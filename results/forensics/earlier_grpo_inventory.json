@@ -1,0 +1,381 @@
+{
+  "listed_at": "2026-12-10T05:13:14.587928+00:00",
+  "listed_prefixes": [
+    "gs://memorylayers/neon-chess-h100-50m",
+    "gs://memorylayers/neon-chess-overnight",
+    "gs://memorylayers/neon-chess-spot"
+  ],
+  "versioned_object_count": 792,
+  "experiment_object_counts": {
+    "grpo-160": 110,
+    "grpo-long-160": 146,
+    "grpo-long-480-pavel62k": 7,
+    "grpo-long-480": 9,
+    "grpo-long-bs64-pavel62k": 15,
+    "grpo": 40
+  },
+  "standalone_candidates": [],
+  "archives": [
+    {
+      "bytes": 8533732,
+      "time": "2026-12-06T02:41:30Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/input/sft-baseline-v1.tgz",
+      "generation": "1796524890179099",
+      "sha256": "e9481501e48f34bb05f6b1c3222cc99a022d53524564cf6b570141a32a896e0a",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8533142,
+      "time": "2026-12-05T23:54:45Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/input/stage2-160-6532415.tgz",
+      "generation": "1796514885648558",
+      "sha256": "e32458417a6bbb65c72508a3715f4435c8fc2aa795c5cc60fe5b46b34c214fef",
+      "file_members": 441,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8532983,
+      "time": "2026-12-05T21:36:18Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/input/stage2-160-v1.tgz",
+      "generation": "1796506578438170",
+      "sha256": "c75d86e61987488aacd189938f232dd695f2ed76f5864c444b1f02e011376d8d",
+      "file_members": 441,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8533121,
+      "time": "2026-12-05T22:05:59Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/input/stage2-160-v2.tgz",
+      "generation": "1796508359694095",
+      "sha256": "48f5f924991a6af96f63d2559d176d5df6480b9c8e4893c96bdb70b60ee64977",
+      "file_members": 441,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8533677,
+      "time": "2026-12-06T01:29:19Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/rollout-nvfp4.bundle-6532415-batch64.tgz",
+      "generation": "1796520559769981",
+      "sha256": "be2d49c916bf88bdb19e0f2adaedf0c7077473f6e749949fb69ea5d46990d025",
+      "file_members": 441,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8533643,
+      "time": "2026-12-06T00:53:42Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/rollout-nvfp4.bundle-6532415-v1.tgz",
+      "generation": "1796518422495943",
+      "sha256": "e849806219c9ed976cd6c41f98b6a58a6ca380fac3a408965b57de19b9fac84d",
+      "file_members": 441,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8535589,
+      "time": "2026-12-06T04:30:58Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-1a31b83afb86.tgz",
+      "generation": "1796531458149512",
+      "sha256": "1a31b83afb86dc79c5b4e1f3282ca89fe53b735b2ddc283067592decaa950d89",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8535623,
+      "time": "2026-12-06T04:32:29Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-232ce4661827.tgz",
+      "generation": "1796531549825392",
+      "sha256": "232ce466182707c27d327267edc713c5329d6d135b99ce29311d57290306b0cb",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8535612,
+      "time": "2026-12-06T04:34:35Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-3a60f0017db5.tgz",
+      "generation": "1796531675815984",
+      "sha256": "3a60f0017db5638cb39a90cb6afa251bfa4c27e4610eff27c9864442ccac3fb8",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8535476,
+      "time": "2026-12-06T04:27:14Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-c4f7a0ece38b.tgz",
+      "generation": "1796531234314503",
+      "sha256": "c4f7a0ece38b976429ec8f8adab1e8c12a32ec791ba238aa8bf69aacad6657fd",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8537330,
+      "time": "2026-12-06T17:45:29Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-helper-e15833c2681c.tgz",
+      "generation": "1796579129945206",
+      "sha256": "e15833c2681c471bc6b91f3df94cc09413fdda54c9f25a090020be84574fef01",
+      "file_members": 443,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8536081,
+      "time": "2026-12-06T17:45:30Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/input/stage2-long-6532415-primary-515e265cc60b.tgz",
+      "generation": "1796579130110193",
+      "sha256": "515e265cc60bd2003233c5cddd1d437270bf75c5e97aaebaa58efe0929f298ad",
+      "file_members": 442,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 23388196,
+      "time": "2026-12-07T18:47:53Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-480-pavel62k/input/stage2-long-6532415-helper-pavel62k-v2.tgz",
+      "generation": "1796669273174158",
+      "sha256": "e25db28051eaac0a1a8f1deba66780fe8e79260b69df54c1b4bd8cb70bac4e94",
+      "file_members": 443,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 62288,
+        "sha256": "de8763f8b15759d034a67ae98122ca089ab6ce4e93234087c27c1e66bc9c5f4a"
+      }
+    },
+    {
+      "bytes": 23388196,
+      "time": "2026-12-07T16:46:28Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-480-pavel62k/input/stage2-long-6532415-helper-pavel62k.tgz",
+      "generation": "1796661988322680",
+      "sha256": "a52551d930ca81ec14c0802620aeae44515dcb9f6648ace053a5568a95efae21",
+      "file_members": 443,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 62288,
+        "sha256": "de8763f8b15759d034a67ae98122ca089ab6ce4e93234087c27c1e66bc9c5f4a"
+      }
+    },
+    {
+      "bytes": 8528137,
+      "time": "2026-12-05T20:43:15Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo/input/stage2-mps-v2.tgz",
+      "generation": "1796503395031015",
+      "sha256": "f3a67dd258afb79625ba089bfcfb150935f7c75f4ffa1fef89669c670556c8a5",
+      "file_members": 440,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 8522975,
+      "time": "2026-12-05T20:04:27Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo/input/stage2-v1.tgz",
+      "generation": "1796501067368815",
+      "sha256": "940199d2f0e61920051d03289c3b9b7d5c5fec6f30f043fdacca3ef80d01e615",
+      "file_members": 438,
+      "tensor_candidates": [],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    },
+    {
+      "bytes": 7024864,
+      "time": "2026-12-03T05:48:21Z",
+      "uri": "gs://memorylayers/neon-chess-overnight/1203a/bundle-241b4c6b5493a5001fa2c7e7421bab4e34537ed3d9c6357ea1fa664fe16ead6b.tar.gz",
+      "generation": "1796276901371412",
+      "sha256": "241b4c6b5493a5001fa2c7e7421bab4e34537ed3d9c6357ea1fa664fe16ead6b",
+      "file_members": 23,
+      "tensor_candidates": [
+        {
+          "name": "data/pretrain.npy",
+          "bytes": 18349418,
+          "dtype": "<u2",
+          "shape": [
+            9174645
+          ],
+          "data_sha256": "71e7f66860c36538f98382fa0543ac86c93721150cdb5363bbaa59bdde13e64c"
+        }
+      ],
+      "training_parquet": null
+    },
+    {
+      "bytes": 14993980,
+      "time": "2026-12-03T19:36:07Z",
+      "uri": "gs://memorylayers/neon-chess-spot/1203/bundle-183e2082b5f4ae9ece237ae7819fa0c74f34a3564487cb152cea7efaf6bf2fd3.tar.gz",
+      "generation": "1796326567985120",
+      "sha256": "183e2082b5f4ae9ece237ae7819fa0c74f34a3564487cb152cea7efaf6bf2fd3",
+      "file_members": 432,
+      "tensor_candidates": [
+        {
+          "name": "data/pretrain/train.npy",
+          "bytes": 18349418,
+          "dtype": "<u2",
+          "shape": [
+            9174645
+          ],
+          "data_sha256": "71e7f66860c36538f98382fa0543ac86c93721150cdb5363bbaa59bdde13e64c"
+        }
+      ],
+      "training_parquet": {
+        "rows": 1024,
+        "sha256": "a38afb3f785ac76540da8a5b9874107b365934e2bf79e155584f85c09a597562"
+      }
+    }
+  ],
+  "matched_scalar_sources": [
+    {
+      "bytes": 1275,
+      "time": "2026-12-05T23:32:08Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/bf16/lag-0/seed-42/full_eval.json",
+      "generation": "1796513528629871"
+    },
+    {
+      "bytes": 94401,
+      "time": "2026-12-05T21:55:22Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/bf16/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796507722471156"
+    },
+    {
+      "bytes": 1282,
+      "time": "2026-12-06T01:33:42Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/e4m3/lag-0/seed-42/full_eval.json",
+      "generation": "1796520822359014"
+    },
+    {
+      "bytes": 94089,
+      "time": "2026-12-06T00:14:57Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/e4m3/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796516097485572"
+    },
+    {
+      "bytes": 1280,
+      "time": "2026-12-05T23:34:33Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/nvfp4/lag-0/seed-42/full_eval.json",
+      "generation": "1796513673921489"
+    },
+    {
+      "bytes": 93660,
+      "time": "2026-12-05T22:00:02Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/nvfp4/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796508002529096"
+    },
+    {
+      "bytes": 1314,
+      "time": "2026-12-06T02:53:50Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/bf16/full_eval.json",
+      "generation": "1796525630229266"
+    },
+    {
+      "bytes": 1312,
+      "time": "2026-12-06T02:59:37Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/e4m3/full_eval.json",
+      "generation": "1796525977317147"
+    },
+    {
+      "bytes": 1312,
+      "time": "2026-12-06T03:05:33Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-160/sft-baseline/nvfp4/full_eval.json",
+      "generation": "1796526333535605"
+    },
+    {
+      "bytes": 1371,
+      "time": "2026-12-06T21:24:17Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/bf16/lag-0/seed-42/full_eval.json",
+      "generation": "1796592257237160"
+    },
+    {
+      "bytes": 94632,
+      "time": "2026-12-06T15:06:01Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/bf16/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796569561053142"
+    },
+    {
+      "bytes": 1382,
+      "time": "2026-12-07T00:45:46Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/e4m3/lag-0/seed-42/full_eval.json",
+      "generation": "1796604346993821"
+    },
+    {
+      "bytes": 94498,
+      "time": "2026-12-06T17:42:05Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/e4m3/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796578925532127"
+    },
+    {
+      "bytes": 1383,
+      "time": "2026-12-07T02:04:48Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/nvfp4/lag-0/seed-42/full_eval.json",
+      "generation": "1796609088178890"
+    },
+    {
+      "bytes": 94057,
+      "time": "2026-12-06T18:37:48Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/nvfp4/lag-0/seed-42/metrics.jsonl",
+      "generation": "1796582268400700"
+    },
+    {
+      "bytes": 1387,
+      "time": "2026-12-07T02:21:20Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/bf16/full_eval.json",
+      "generation": "1796610080344313"
+    },
+    {
+      "bytes": 1381,
+      "time": "2026-12-07T05:48:18Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/e4m3/full_eval.json",
+      "generation": "1796622498957134"
+    },
+    {
+      "bytes": 1390,
+      "time": "2026-12-07T09:37:49Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261204/grpo-long-160/sft-baseline/nvfp4/full_eval.json",
+      "generation": "1796636269884806"
+    }
+  ]
+}

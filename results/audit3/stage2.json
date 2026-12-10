@@ -1,0 +1,595 @@
+[
+  {
+    "run": "20m_bf16_lag16",
+    "log_configs": 1,
+    "rows": 800,
+    "end": 800,
+    "complete": true,
+    "warmup_rows": 16,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 1,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 800,
+    "last_log_step": 800,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.04575917064667648,
+    "score200": 0.02707581227436823,
+    "final_overall": 0.07892520215633424,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 15.012,
+      "timing_s/update_actor": 1.947,
+      "timing_s/step": 17.315,
+      "rollout_corr/policy_tokens": 43678.0,
+      "perf/total_num_tokens": 68442.0
+    }
+  },
+  {
+    "run": "20m_nvfp4_lag16",
+    "log_configs": 4,
+    "rows": 826,
+    "end": 799,
+    "complete": false,
+    "warmup_rows": 16,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        63,
+        51
+      ],
+      [
+        160,
+        151
+      ],
+      [
+        654,
+        651
+      ]
+    ],
+    "log_attempts": 4,
+    "log_restores": [
+      50,
+      150,
+      650
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 799,
+    "last_log_step": 799,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.031963059430840705,
+    "score200": 0.02888086642599278,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 19.333,
+      "timing_s/update_actor": 2.137,
+      "timing_s/step": 21.803,
+      "rollout_corr/policy_tokens": 67672.0,
+      "perf/total_num_tokens": 92930.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag16",
+    "log_configs": 2,
+    "rows": 628,
+    "end": 600,
+    "complete": false,
+    "warmup_rows": 16,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        528,
+        501
+      ]
+    ],
+    "log_attempts": 2,
+    "log_restores": [
+      500
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.0028828613661423916,
+    "score200": 0.10649819494584838,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 26.186,
+      "timing_s/update_actor": 4.297,
+      "timing_s/step": 31.123,
+      "rollout_corr/policy_tokens": 38733.0,
+      "perf/total_num_tokens": 64130.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag2",
+    "log_configs": 1,
+    "rows": 600,
+    "end": 600,
+    "complete": true,
+    "warmup_rows": 2,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 1,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.00010551125865745601,
+    "score200": 0.10649819494584838,
+    "final_overall": 0.25909703504043125,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 30.677,
+      "timing_s/update_actor": 4.761,
+      "timing_s/step": 36.247,
+      "rollout_corr/policy_tokens": 53521.0,
+      "perf/total_num_tokens": 79090.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag32",
+    "log_configs": 2,
+    "rows": 600,
+    "end": 600,
+    "complete": false,
+    "warmup_rows": 32,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 2,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.003362835210842153,
+    "score200": 0.10830324909747292,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 29.346,
+      "timing_s/update_actor": 4.733,
+      "timing_s/step": 34.939,
+      "rollout_corr/policy_tokens": 36739.0,
+      "perf/total_num_tokens": 61821.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag4",
+    "log_configs": 2,
+    "rows": 615,
+    "end": 600,
+    "complete": true,
+    "warmup_rows": 4,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        65,
+        51
+      ]
+    ],
+    "log_attempts": 2,
+    "log_restores": [
+      50
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.00016698383736451773,
+    "score200": 0.13357400722021662,
+    "final_overall": 0.2560646900269542,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 29.719,
+      "timing_s/update_actor": 4.604,
+      "timing_s/step": 35.258,
+      "rollout_corr/policy_tokens": 47134.0,
+      "perf/total_num_tokens": 72542.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag64",
+    "log_configs": 1,
+    "rows": 600,
+    "end": 600,
+    "complete": true,
+    "warmup_rows": 64,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 1,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.002337564338048604,
+    "score200": 0.09025270758122744,
+    "final_overall": 0.20560983827493262,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 29.858,
+      "timing_s/update_actor": 4.769,
+      "timing_s/step": 35.461,
+      "rollout_corr/policy_tokens": 35445.0,
+      "perf/total_num_tokens": 61170.0
+    }
+  },
+  {
+    "run": "50m_bf16_lag8",
+    "log_configs": 4,
+    "rows": 651,
+    "end": 600,
+    "complete": false,
+    "warmup_rows": 24,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        12,
+        1
+      ],
+      [
+        22,
+        1
+      ],
+      [
+        67,
+        51
+      ]
+    ],
+    "log_attempts": 4,
+    "log_restores": [
+      50
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.0003391891709802194,
+    "score200": 0.11191335740072202,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 23.446,
+      "timing_s/update_actor": 4.201,
+      "timing_s/step": 28.456,
+      "rollout_corr/policy_tokens": 41195.0,
+      "perf/total_num_tokens": 66970.0
+    }
+  },
+  {
+    "run": "50m_mismatch_lag0",
+    "log_configs": 2,
+    "rows": 635,
+    "end": 600,
+    "complete": true,
+    "warmup_rows": 0,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [
+      [
+        86,
+        517,
+        "NUL prefix"
+      ]
+    ],
+    "rewinds": [
+      [
+        85,
+        51
+      ]
+    ],
+    "log_attempts": 2,
+    "log_restores": [
+      50
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.42875262517070073,
+    "score200": 0.0,
+    "final_overall": 0.0026954177897574125,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 9.908,
+      "timing_s/update_actor": 2.361,
+      "timing_s/step": 12.695,
+      "rollout_corr/policy_tokens": 10934.0,
+      "perf/total_num_tokens": 36987.0
+    }
+  },
+  {
+    "run": "50m_mismatch_lag4",
+    "log_configs": 1,
+    "rows": 600,
+    "end": 600,
+    "complete": true,
+    "warmup_rows": 4,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 1,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 600,
+    "last_log_step": 600,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.3798008689646849,
+    "score200": 0.0018050541516245488,
+    "final_overall": 0.0005896226415094339,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 8.161,
+      "timing_s/update_actor": 2.313,
+      "timing_s/step": 10.781,
+      "rollout_corr/policy_tokens": 8360.0,
+      "perf/total_num_tokens": 33349.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag16",
+    "log_configs": 3,
+    "rows": 548,
+    "end": 502,
+    "complete": false,
+    "warmup_rows": 16,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [
+      [
+        180,
+        484,
+        "NUL prefix"
+      ]
+    ],
+    "rewinds": [
+      [
+        179,
+        151
+      ],
+      [
+        317,
+        301
+      ]
+    ],
+    "log_attempts": 3,
+    "log_restores": [
+      150,
+      300
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 502,
+    "last_log_step": 502,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.018437128805731316,
+    "score200": 0.11191335740072202,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.444,
+      "timing_s/update_actor": 5.091,
+      "timing_s/step": 41.351,
+      "rollout_corr/policy_tokens": 56489.0,
+      "perf/total_num_tokens": 82349.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag2",
+    "log_configs": 6,
+    "rows": 483,
+    "end": 402,
+    "complete": false,
+    "warmup_rows": 2,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        61,
+        51
+      ],
+      [
+        73,
+        51
+      ],
+      [
+        53,
+        51
+      ],
+      [
+        344,
+        301
+      ]
+    ],
+    "log_attempts": 6,
+    "log_restores": [
+      50,
+      50,
+      50,
+      300
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 402,
+    "last_log_step": 402,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.01713802162025773,
+    "score200": 0.11552346570397112,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.154,
+      "timing_s/update_actor": 5.08,
+      "timing_s/step": 41.089,
+      "rollout_corr/policy_tokens": 61863.0,
+      "perf/total_num_tokens": 87634.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag32",
+    "log_configs": 1,
+    "rows": 292,
+    "end": 292,
+    "complete": false,
+    "warmup_rows": 32,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 1,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 292,
+    "last_log_step": 292,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.019940622653602334,
+    "score200": 0.11191335740072202,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.254,
+      "timing_s/update_actor": 5.062,
+      "timing_s/step": 41.024,
+      "rollout_corr/policy_tokens": 54725.0,
+      "perf/total_num_tokens": 80561.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag4",
+    "log_configs": 7,
+    "rows": 516,
+    "end": 375,
+    "complete": false,
+    "warmup_rows": 12,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        11,
+        1
+      ],
+      [
+        13,
+        1
+      ],
+      [
+        69,
+        51
+      ],
+      [
+        249,
+        201
+      ],
+      [
+        299,
+        251
+      ]
+    ],
+    "log_attempts": 7,
+    "log_restores": [
+      50,
+      200,
+      250
+    ],
+    "first_update_errors": 0,
+    "unique_log_steps": 375,
+    "last_log_step": 375,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.017663301470942125,
+    "score200": 0.09927797833935018,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.356,
+      "timing_s/update_actor": 5.082,
+      "timing_s/step": 41.217,
+      "rollout_corr/policy_tokens": 59592.0,
+      "perf/total_num_tokens": 84798.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag64",
+    "log_configs": 2,
+    "rows": 567,
+    "end": 518,
+    "complete": false,
+    "warmup_rows": 113,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [
+      [
+        49,
+        1
+      ]
+    ],
+    "log_attempts": 2,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 518,
+    "last_log_step": 518,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.02043664799044832,
+    "score200": 0.09205776173285199,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.256,
+      "timing_s/update_actor": 5.1,
+      "timing_s/step": 41.148,
+      "rollout_corr/policy_tokens": 53516.0,
+      "perf/total_num_tokens": 78850.0
+    }
+  },
+  {
+    "run": "50m_nvfp4_lag8",
+    "log_configs": 2,
+    "rows": 572,
+    "end": 572,
+    "complete": false,
+    "warmup_rows": 8,
+    "violations": 0,
+    "log_violations": 0,
+    "gaps": [],
+    "nul_or_bad": [],
+    "rewinds": [],
+    "log_attempts": 2,
+    "log_restores": [],
+    "first_update_errors": 0,
+    "unique_log_steps": 572,
+    "last_log_step": 572,
+    "overlapping_policy_token_mismatches": [],
+    "k3_65_200": 0.017750264813474814,
+    "score200": 0.10469314079422383,
+    "final_overall": null,
+    "median_nonvalidation_steps_65_200": {
+      "timing_s/gen": 35.034,
+      "timing_s/update_actor": 5.086,
+      "timing_s/step": 40.939,
+      "rollout_corr/policy_tokens": 55862.0,
+      "perf/total_num_tokens": 81612.0
+    }
+  }
+]

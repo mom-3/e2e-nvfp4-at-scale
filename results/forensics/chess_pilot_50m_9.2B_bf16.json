@@ -1,0 +1,21 @@
+{
+  "name": "50m_9.2B_bf16",
+  "puzzles": [
+    "4DB99",
+    "1ATtY",
+    "4EavW",
+    "3yLvf"
+  ],
+  "response_limit": 256,
+  "policy_tokens": 4942,
+  "at_limit": 4,
+  "wins": [
+    6.0,
+    5.0,
+    1.0,
+    4.0
+  ],
+  "grad": 0.6761736869812012,
+  "k3": 6.785513131836266e-05,
+  "clip": 0.0
+}

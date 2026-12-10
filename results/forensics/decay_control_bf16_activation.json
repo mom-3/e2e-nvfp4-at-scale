@@ -1,0 +1,26 @@
+{
+  "name": "20m_11B_nvfp4",
+  "activation": "bf16",
+  "parameters": 20542464,
+  "pure_decay_mismatches": 0,
+  "decoded_change_layers": [
+    {
+      "layer": "model.layers.3.mlp.gate_proj.weight",
+      "codes": 3,
+      "decoded": 16
+    },
+    {
+      "layer": "model.layers.4.mlp.down_proj.weight",
+      "codes": 1,
+      "decoded": 1
+    },
+    {
+      "layer": "model.layers.5.mlp.up_proj.weight",
+      "codes": 1,
+      "decoded": 1
+    }
+  ],
+  "pure_scaling_kl": 0.0001892558066174388,
+  "pure_scaling_kl_fp64": 0.0001892712543751447,
+  "pure_scaling_top1_changes": 1
+}

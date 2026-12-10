@@ -1,0 +1,24 @@
+{
+  "run": "50m_nvfp4_lag2",
+  "step": 400,
+  "source": "/tmp/forensics_ckpts/stage2_learners/receipts/50m_nvfp4_lag2.latest.jsonl",
+  "last_drift_checks": [
+    {
+      "step": 399,
+      "array": 2.377303883762702e-05,
+      "log": 2.3773038837627024e-05,
+      "relative_error": 1.1102230246251565e-16
+    },
+    {
+      "step": 400,
+      "array": 2.3452301704271912e-05,
+      "log": 2.3452301704271912e-05,
+      "relative_error": 0.0
+    }
+  ],
+  "all_master_displacement": 1.5885567235890021,
+  "all_master_path_lower": 6.294602450998483,
+  "all_master_path_upper": 6.358248894723215,
+  "net_over_path_lower": 0.2498418589601555,
+  "net_over_path_upper": 0.25236807819960366
+}

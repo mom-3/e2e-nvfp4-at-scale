@@ -1,0 +1,39 @@
+{
+  "benchmark_rows": 1484,
+  "train_rows": 62288,
+  "excluded_train_rows": 0,
+  "benchmark": {
+    "id": {
+      "distinct": 1484,
+      "occurrences": 1484,
+      "duplicated_keys": 0
+    },
+    "game": {
+      "distinct": 1484,
+      "occurrences": 1484,
+      "duplicated_keys": 0
+    },
+    "fen": {
+      "distinct": 2966,
+      "occurrences": 2968,
+      "duplicated_keys": 2
+    }
+  },
+  "train": {
+    "id": {
+      "distinct": 62288,
+      "occurrences": 62288,
+      "duplicated_keys": 0
+    },
+    "game": {
+      "distinct": 0,
+      "occurrences": 0,
+      "duplicated_keys": 0
+    },
+    "fen": {
+      "distinct": 62277,
+      "occurrences": 62288,
+      "duplicated_keys": 10
+    }
+  }
+}

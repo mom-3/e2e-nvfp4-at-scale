@@ -1,0 +1,49 @@
+name,stage,source,tensors,contents,bytes,dtypes,sha256
+10m_0.92B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_10m_0.92B/model.safetensors,69,model parameters,23737864,BF16,1ca6f427d163edeea93f9eaa0fb7be2b752d91d337f583eeee3939e0d78caa3e
+10m_0.92B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_0.92B_bf16/sft_final.tar,68,model parameters,47349936,F32,7335c3bbee37df2fe94dffd68069963d39a47c48b36a57c99616f52c79ba63d6
+10m_0.92B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/10m/10m_0.92B_step_1754/annealed.tar,69,model parameters,47468944,F32,d8fbb41819171c48999851152366952e1725e57b4f228b67a7db18212226bac3
+10m_0.92B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_0.92B_nvfp4/sft_final.tar,69,model parameters,47480576,F32,9af77466e53ca9933483593acbc9682e413daf9d414ba532fc104a149f4bb4b5
+10m_2.76B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/10m/10m_2.76B_step_5262/annealed.tar,69,model parameters,47468944,F32,411adad7ee4be943bec1518cf5afa4f85f5a333678a0d8f322758dca64d83a6a
+10m_2.76B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_2.76B_nvfp4/sft_final.tar,69,model parameters,47480576,F32,9db1d4337e15cb9c4694d77aa1e72a326ff39df18005316609d5e3d14efa059d
+10m_2.7B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_10m_2.7B/model.safetensors,69,model parameters,23737864,BF16,5dfb2bb5b6fda3222f21d901a9a322e00f8761b59ffa820fa72ac53173cb4799
+10m_2.7B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_2.7B_bf16/sft_final.tar,68,model parameters,47349936,F32,7d8caf94e36bdc03cd039749f725d07d877833b8bc53714678387577e5f849fa
+10m_9.2B_bf16,chess_pilot,local CPU experiment,68,model parameters,47349904,F32,4948abb13e72d2fe28eff6ce7ceb5454d32f7f37279dfb69fca77beba2dcaf31
+10m_9.2B_bf16,probe,local CPU experiment,42,projection weights only,47190480,F32,54ea394edb599d64ab6bbcbdcfe0763dcefd38a00a459ffc06a93a676c595daf
+10m_9.2B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_10m_9.2B/model.safetensors,69,model parameters,23737864,BF16,16f8e0cf7f280503d633cc0232456e6f1bb147e43c496bec003f3495a88acd88
+10m_9.2B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_9.2B_bf16/sft_final.tar,68,model parameters,47349936,F32,e33ee196f36b195769fb6441c805a374dd6df8d2c1198024c397c795438171c3
+10m_9.2B_nvfp4,chess_pilot,local CPU experiment,69,model parameters,47480544,F32,7f2cccee2bf6f8d1f15a1a60822d9007d8de15e52956300ef786eb5197bd8fb1
+10m_9.2B_nvfp4,probe,local CPU experiment,42,projection weights only,47190480,F32,5d6cb1fdb233f37b26bb76e5a41532e7f7c1904aeded7ab228ca9482de756764
+10m_9.2B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/10m/10m_9.2B_latest/annealed.tar,69,model parameters,47468944,F32,eed868503ab96bb219517967d361598591b5e83280bdc1396c0a6ea983ee6eb1
+10m_9.2B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/10m_9.2B_nvfp4/sft_final.tar,69,model parameters,47480576,F32,524b7520afae5f46b0bc0129a02909bb3d05ebd83ed10cec22a6e7cd67b7db30
+20m_1.1B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/20m/20m_1.1B_step_2098/annealed.tar,69,model parameters,82160880,F32,b095cddf79a6254658c2945e965d55ead34d138f4c7f62132ccac9fd73f99ae2
+20m_1.1B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_1.1B_nvfp4/sft_final.tar,69,model parameters,82177296,F32,8b79f168a9378e85f64ff521626d9ef35670f31dfc6c683455c62553100cec9b
+20m_1.6B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_20m_1.6B/model.safetensors,69,model parameters,41084200,BF16,3598e3f391470d9d97ae349c801b6766dfd065ed35aba7cc23b97d7e7add5397
+20m_1.6B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_1.6B_bf16/sft_final.tar,68,model parameters,82003136,F32,20e1f43b5a472df4715e15f85f02be9d9c2204e1ef1bab4e818254b907a2c1db
+20m_11B_bf16,chess_pilot,local CPU experiment,68,model parameters,82003104,F32,f36d1fc62a110c84e15c01f312cfc9ffa22c8652e0ab34f1097a52c5bf86f08d
+20m_11B_bf16,probe,local CPU experiment,42,projection weights only,81793496,F32,75199662b83532076bce8747c74b3534b11ba8c9073fb392e30c0af046cf2120
+20m_11B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_20m_11B/model.safetensors,69,model parameters,41084200,BF16,5281661faacfcd406ed710d336bd433267a9b124aca2b07735246d714bb12646
+20m_11B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_11B_bf16/sft_final.tar,68,model parameters,82003136,F32,6ae2bb4c56ca12fe5860f2d0fc7a1a28ebf9401db020e0a5ee2dbf773f3c7a5a
+20m_11B_nvfp4,chess_pilot,local CPU experiment,69,model parameters,82177264,F32,58b70b7c8d788ae29da3784052fa980476e9da6ae499444c6f8cd0dd9e0abf30
+20m_11B_nvfp4,probe,local CPU experiment,42,projection weights only,81793496,F32,c586d659982bfce20ede0fdd2e14840eee24436d85980d98e8a0174b4983678b
+20m_11B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/20m/20m_11B_latest/annealed.tar,69,model parameters,82160880,F32,fc3352d7982ff66947ce655c04a5ad6ae0818c4a273f027b65d8c458fea10b4b
+20m_11B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_11B_nvfp4/sft_final.tar,69,model parameters,82177296,F32,a313c497ec415724349476f6d5a69bd26b5e68a980d89503b7bca8d3c3ca5a03
+20m_2.6B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_20m_2.6B/model.safetensors,69,model parameters,41084200,BF16,8515371151d1fe9d797c074c420300c34cc579cfa061a5ceda1104a255acf687
+20m_2.6B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_2.6B_bf16/sft_final.tar,68,model parameters,82003136,F32,c6c06a603ca853f3557010d4ec43a5417f060cd8447706daa10e8bda9357e924
+20m_3.3B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/20m/20m_3.3B_step_6294/annealed.tar,69,model parameters,82160880,F32,5a777a31e063ab67d1755d9e1e072aa8ba43ef6f373c0ae5c748bcd9a74eb161
+20m_3.3B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/20m_3.3B_nvfp4/sft_final.tar,69,model parameters,82177296,F32,457f0c2a6799ae4e5ef76b78796ad928064b1ae862c648a343b15894b70df530
+50m_0.69B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_50m_0.69B/model.safetensors,135,model parameters,94584200,BF16,39d336f97ecbc2bea718b393dcf5e6783e74f5fc1d6bfdf65967500c81b9e9f9
+50m_0.69B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_0.69B_bf16/sft_final.tar,134,model parameters,188995936,F32,df9a4c60bc6c1a20b475f3f2711f335b71147f29fe81d5a02169cfc255cd27db
+50m_0.92B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/50m/50m_0.92B_step_1754/annealed.tar,135,model parameters,189153688,F32,869f5ca9e9da2214454190a8382b7e38f4f98a744aeafa11c43e85d3a8ff22c6
+50m_0.92B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_0.92B_nvfp4/sft_final.tar,135,model parameters,189170096,F32,83bb88a25f7378b3dff8585e388c35c66f3e6156359d9bbb1d360e47c4899886
+50m_2.3B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_50m_2.3B/model.safetensors,135,model parameters,94584200,BF16,905dba9e13a8a0a8f2817ff2e98addc04035e2ea50a751a78e1690244947fe3b
+50m_2.3B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_2.3B_bf16/sft_final.tar,134,model parameters,188995936,F32,6b5387a6b61579fa2aad6f0e9dd87c4fa9ce2a48d4d4576619f74186b7262fce
+50m_2.76B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/50m/50m_2.76B_step_5262/annealed.tar,135,model parameters,189153688,F32,5cdb7c9ee07763473184399fd9566c2e3727d625282d14c33d0cb375681efd65
+50m_2.76B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_2.76B_nvfp4/sft_final.tar,135,model parameters,189170096,F32,662bd17bd592534e083d46454f665d260d319537e93dfade5cea229db1f9d74e
+50m_9.2B_bf16,chess_pilot,local CPU experiment,134,model parameters,188995904,F32,19b13b641e4d82c1178b5e7e3c9f434ec693162c66eed2ab0be2b4a68006e8ae
+50m_9.2B_bf16,probe,local CPU experiment,84,projection weights only,188752944,F32,ed6ec7124e24df83d665c7b3209407e890584c596ded2672439d90c9af01d6ff
+50m_9.2B_bf16,pt,https://huggingface.co/pavelslab-nyu/Chess-Pretrain-Models/resolve/febdb56dda84459f7d0056581b22ace1f03df7d6/model_50m_9.2B/model.safetensors,135,model parameters,94584200,BF16,0a725561c5dc53852d51700503f1f2ee5ec254b6dfbb751a87c5d183f876d10c
+50m_9.2B_bf16,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_9.2B_bf16/sft_final.tar,134,model parameters,188995936,F32,b67ef35fa62ffbfaba76d5787daf49ed83f1b540681fba0cf0d098a893065cc1
+50m_9.2B_nvfp4,chess_pilot,local CPU experiment,135,model parameters,189170072,F32,8de3cd3e7914997c3dcbd1691e375de6c21c56fd0369cf4451f7211ebb5195eb
+50m_9.2B_nvfp4,probe,local CPU experiment,84,projection weights only,188752944,F32,cb55598e4c5ded096b61f86741eb30af84c2ac7b995a301974ac156d099696cd
+50m_9.2B_nvfp4,pt,gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/50m/50m_9.2B_latest/annealed.tar,135,model parameters,189153688,F32,56b8773cc14d4e6d7977893bf4221bf4fb2d7d83f77a4f578b9f1dffba487726
+50m_9.2B_nvfp4,sft,gs://memorylayers/neon-chess-h100-50m/20261208/sft/50m_9.2B_nvfp4/sft_final.tar,135,model parameters,189170096,F32,089e302f5ffc04d2d9c1b67205833e6c0a4b8f4473891e620975decde5cb3cdf

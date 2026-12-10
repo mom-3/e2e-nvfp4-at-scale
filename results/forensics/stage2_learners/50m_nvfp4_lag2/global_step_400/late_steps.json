@@ -1,0 +1,13 @@
+{
+  "n": 47185920,
+  "code_first": 8314,
+  "code_second": 8282,
+  "code_both": 179,
+  "code_revert": 179,
+  "native_first": 51267,
+  "native_second": 15392,
+  "native_both": 377,
+  "native_revert": 342,
+  "master_step_cos": 0.9219134762810092,
+  "native_step_cos": -0.018284755087512528
+}

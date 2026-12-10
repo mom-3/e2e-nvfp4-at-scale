@@ -1,0 +1,125 @@
+import copy, json, os, subprocess, time, yaml
+from pathlib import Path
+from safetensors.torch import load_file, save_file
+
+BASE_DIR = Path("/var/lib/neon-wsd-anneal-20m50m")
+CKPT_ROOT = BASE_DIR / "src_ckpts"
+OUT_ROOT = BASE_DIR / "out"
+OUT_ROOT.mkdir(parents=True, exist_ok=True)
+GCS_BASE = "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal"
+
+# Strip _orig_mod. prefix from any torch.compile-saved safetensors in src_ckpts
+for st_path in CKPT_ROOT.rglob("model.safetensors"):
+    sd = load_file(str(st_path))
+    if any(k.startswith("_orig_mod.") for k in sd):
+        clean_sd = {k[len("_orig_mod."):] if k.startswith("_orig_mod.") else k: v for k, v in sd.items()}
+        save_file(clean_sd, str(st_path))
+        print(f"[STRIP_ORIG_MOD] Cleaned {st_path} ({len(clean_sd)} keys)", flush=True)
+
+all_shards = sorted(str(p) for p in (BASE_DIR / "data/shards").rglob("*.npy"))
+eval_shards = all_shards[-2:]
+base_cfg = yaml.safe_load((CKPT_ROOT / "20m_nvfp4_bf16_wsd/config.yaml").read_text())
+
+ARCH = {
+    "20m": dict(n_layer=6,  n_embed=512, intermediate_size=1536, n_head=4, num_key_value_heads=4, bs=128, accum=1),
+    "50m": dict(n_layer=12, n_embed=512, intermediate_size=1536, n_head=8, num_key_value_heads=4, bs=64,  accum=2),
+}
+
+BRANCHES = [
+    ("20m", "20m_1.1B_step_2098",        "20m_nvfp4_bf16_wsd/step_2098",  "1.1B",  210,  "linear"),
+    ("20m", "20m_2.2B_step_4196",        "20m_nvfp4_bf16_wsd/step_4196",  "2.2B",  420,  "linear"),
+    ("20m", "20m_3.3B_step_6294",        "20m_nvfp4_bf16_wsd/step_6294",  "3.3B",  630,  "linear"),
+    ("20m", "20m_5.5B_step_10490",       "20m_nvfp4_bf16_wsd/step_10490", "5.5B",  1049, "linear"),
+    ("20m", "20m_11B_latest",            "20m_nvfp4_bf16_wsd/final",      "11B",   2083, "linear"),
+    ("50m", "50m_0.92B_step_1754",       "50m_nvfp4_bf16_wsd/step_1754",  "0.92B", 175,  "linear"),
+    ("50m", "50m_0.92B_step_1754_1sqrt", "50m_nvfp4_bf16_wsd/step_1754",  "0.92B", 175,  "1-sqrt"),
+    ("50m", "50m_1.84B_step_3508",       "50m_nvfp4_bf16_wsd/step_3508",  "1.84B", 351,  "linear"),
+    ("50m", "50m_2.76B_step_5262",       "50m_nvfp4_bf16_wsd/step_5262",  "2.76B", 526,  "linear"),
+    ("50m", "50m_4.60B_step_8770",       "50m_nvfp4_bf16_wsd/step_8770",  "4.60B", 877,  "linear"),
+    ("50m", "50m_9.2B_latest",           "50m_nvfp4_bf16_wsd/final",      "9.2B",  1755, "linear"),
+]
+
+env = os.environ.copy()
+env["WANDB_MODE"] = "disabled"
+env["WANDB_DISABLED"] = "true"
+
+summaries = {"20m": [], "50m": []}
+for size, name, rel_ckpt, tok_label, anneal_steps, sched_name in BRANCHES:
+    done_file = BASE_DIR / f"done_{name}.json"
+    if done_file.exists():
+        summaries[size].append(json.loads(done_file.read_text()))
+        print(f"[SKIP] {name}", flush=True)
+        continue
+    a = ARCH[size]
+    run_dir = OUT_ROOT / size / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    cfg = copy.deepcopy(base_cfg)
+    for k in ("n_layer", "n_embed", "intermediate_size", "n_head", "num_key_value_heads"):
+        cfg["model"][k] = a[k]
+    cfg["model"]["pretrained_model"] = str(CKPT_ROOT / rel_ckpt)
+    cfg["model"]["init_from_scratch"] = False
+    cfg["training"]["run_name"] = name
+    cfg["training"]["save_dir"] = str(run_dir)
+    cfg["training"]["batch_size"] = a["bs"]
+    cfg["training"]["gradient_accumulation_steps"] = a["accum"]
+    cfg["training"]["log_interval"] = 25
+    cfg["training"]["eval_interval"] = max(anneal_steps // 2, 100)
+    cfg["training"]["save_interval"] = max(anneal_steps, 500)
+    cfg["training"]["compile_model"] = True
+    cfg["training"]["scheduler"] = {"name": sched_name, "eta_min": 1e-4, "warmup_steps": 0}
+    cfg["data"]["txt_path"] = str(BASE_DIR / "data/shards")
+    cfg["data"]["eval_txt_files"] = eval_shards
+    cfg["data"]["pretrain_tokens"] = anneal_steps * 524288
+    if "logging" in cfg:
+        cfg["logging"]["use_wandb"] = False
+    cfg_path = run_dir / "config.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False))
+
+    t0 = time.time()
+    cmd = [
+        str(BASE_DIR / "venv/bin/python"),
+        "-m", "torch.distributed.run",
+        "--nproc_per_node=4",
+        "--master_port=29508",
+        str(BASE_DIR / "repo/pretraining/scripts/train/train_hf.py"),
+        "--config", str(cfg_path),
+    ]
+    print(f"[START] {name} ({size}, {sched_name}, {anneal_steps} steps) from {CKPT_ROOT / rel_ckpt}", flush=True)
+    subprocess.run(cmd, check=True, env=env)
+
+    # Locate metrics.jsonl and final/ under run_dir (may be nested in run_dir/<exp_name>/)
+    metrics_files = list(run_dir.rglob("metrics.jsonl"))
+    val_loss = None
+    actual_out = run_dir
+    if metrics_files:
+        actual_out = metrics_files[0].parent
+        for line in metrics_files[0].read_text().splitlines():
+            obj = json.loads(line)
+            if obj.get("type") == "eval":
+                val_loss = obj.get("loss")
+
+    # Also strip _orig_mod. from the annealed final/model.safetensors before archiving!
+    final_st = actual_out / "final/model.safetensors"
+    if final_st.exists():
+        sd = load_file(str(final_st))
+        if any(k.startswith("_orig_mod.") for k in sd):
+            save_file({k[len("_orig_mod."):] if k.startswith("_orig_mod.") else k: v for k, v in sd.items()}, str(final_st))
+
+    tar_path = f"/tmp/{name}_annealed.tar"
+    subprocess.run(["tar", "-cf", tar_path, "-C", str(actual_out), "final", "metrics.jsonl"], check=True)
+    subprocess.run(["gsutil", "-q", "cp", tar_path, f"{GCS_BASE}/{size}/{name}/annealed.tar"], check=True)
+    os.remove(tar_path)
+
+    elapsed = round(time.time() - t0, 1)
+    rec = {"size": size, "ckpt": rel_ckpt.split("/")[-1], "tokens": tok_label, "sched": sched_name, "anneal_steps": anneal_steps, "val_loss": val_loss, "elapsed_s": elapsed}
+    done_file.write_text(json.dumps(rec, indent=2))
+    summaries[size].append(rec)
+    print(f"[DONE] {name}: val_loss={val_loss} ({elapsed}s)", flush=True)
+
+    if (size == "20m" and len(summaries["20m"]) == 5) or (size == "50m" and len(summaries["50m"]) == 6):
+        sp = BASE_DIR / f"summary_{size}.json"
+        sp.write_text(json.dumps(summaries[size], indent=2))
+        subprocess.run(["gsutil", "-q", "cp", str(sp), f"{GCS_BASE}/summary_{size}.json"], check=True)
+        print(f"[SUMMARY_UPLOADED] summary_{size}.json", flush=True)
+
+print("ALL_20M_50M_ANNEAL_DONE", flush=True)

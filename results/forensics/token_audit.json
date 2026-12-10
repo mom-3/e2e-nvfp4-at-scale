@@ -1,0 +1,31 @@
+{
+  "tokenizer_sha256": {
+    "tokenizer.py": {
+      "dda54137a071204ac60c2cc0e54d1d5e19c3a59d0e6f42686feea2b03880dc7f": 18
+    },
+    "vocab.json": {
+      "f2857dc7f704632254b28366c65e1f78f75bbc67b7e84f26d4b88162cf00859d": 18
+    },
+    "tokenizer_config.json": {
+      "f7ca751575edd4ce3682e4ae4416d5fb86c13907fee0574d7dc3931ebf853d67": 18
+    }
+  },
+  "train": {
+    "env_occurrences": 81952,
+    "unique_replies": 9459,
+    "differing_from_lan": 25,
+    "empty": 0,
+    "prompt_sample": [
+      1024,
+      0,
+      0,
+      0
+    ]
+  },
+  "benchmark": {
+    "env_occurrences": 2800,
+    "unique_replies": 1521,
+    "differing_from_lan": 2,
+    "empty": 0
+  }
+}

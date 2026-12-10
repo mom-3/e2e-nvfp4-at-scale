@@ -1,0 +1,34 @@
+{
+  "hf_revision": "81064f21579377904e99259e07c2bd40ffc54805",
+  "source": "gs://memorylayers/neon-chess-h100-50m/20261208/shared-pretrain-10k.tar",
+  "top_level_arrays": 6764,
+  "nested_arrays": 1802,
+  "members": [
+    {
+      "member": "./raw.45997.npy",
+      "bytes": 4597732,
+      "sha256": "0f32498f8c4d2005061690f251ac31ef70b29ba054694fd441f0750058991d2d"
+    },
+    {
+      "member": "./raw.45998.npy",
+      "bytes": 4597948,
+      "sha256": "2ae14c5086695273c1c43b2dcefe707e9beb834bdf322957d9c15996b2b2d858"
+    },
+    {
+      "member": "./h100-input/pretrain/shard_0000/raw.10733.npy",
+      "bytes": 4595876,
+      "sha256": "1b20a2c86441dd22fc90460406b96e3616ac9095732106c389b2f5eb2d30cbca"
+    },
+    {
+      "member": "./raw.10733.npy",
+      "bytes": 4595876,
+      "sha256": "1b20a2c86441dd22fc90460406b96e3616ac9095732106c389b2f5eb2d30cbca"
+    }
+  ],
+  "log": "gs://memorylayers/neon-chess-h100-50m/20261208/wsd-pretrain/neon-wsd-20m-nvfp4-4x/startup.log",
+  "log_sha256": "639f1bb4e996fbbb47ef20312b6d20f6a3887f0c00a31a3b0e209b4648fe1fd7",
+  "raw10733_load_messages_by_previous_checkpoint": {
+    "resume-skip": 10,
+    "8000": 10
+  }
+}

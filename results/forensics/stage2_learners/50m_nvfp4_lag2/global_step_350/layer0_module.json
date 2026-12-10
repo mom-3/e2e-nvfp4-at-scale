@@ -1,0 +1,7 @@
+{
+  "module": "/tmp/forensics_ckpts/s2/llm_tokens/chess/projection_precision.py",
+  "module_sha256": "ac1693fce148374b08dc70cf34e271d5623af1a917aab28608bb6cb85be789a6",
+  "torch": "2.14.1+cpu",
+  "transformers": "4.51.3",
+  "device": "cpu"
+}

@@ -1,0 +1,39 @@
+{
+  "through": 400,
+  "sha256": {
+    "bf16_lag0": {
+      "metrics.jsonl": "ed16e48fa879d2f376cdff3c2f4c052c2c183b940ac272e0c22487d537a06be6",
+      "train.log": "cb3c09cb45c468a53ecc522d2a187475b496587a2d79f62931018047083726ae"
+    },
+    "bf16_lag2": {
+      "metrics.jsonl": "7dd995eb258688d0f4f2d6dfd8bd52cf7a612ce35dd2a0adf60fb3a7db8b7be6",
+      "train.log": "92f3571ead295bb1659789750238c9e730aebf10f219fb459d88f39cafce2fce"
+    },
+    "nvfp4_lag0": {
+      "metrics.jsonl": "1dcaea34aef988c60f21e6dc0870bf10339bbc81f5ea3aba3067f835f3c29509",
+      "train.log": "f332a7c90684348841324816bf97751286a3d347edfc92c1716469e41a62e0fd"
+    },
+    "nvfp4_lag2": {
+      "metrics.jsonl": "e313908dd786fdc40ef06b297d4b448e8149714e5205c101119b88388516b4e1",
+      "train.log": "4e35d2efc1054604b9c23a1f506bd51edcbb90b28b6561d27f6eef063e3c0a55"
+    }
+  },
+  "nvfp4_lag2_gcs": [
+    {
+      "bytes": 253054,
+      "time": "2026-12-10T05:31:52Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/metrics.jsonl",
+      "generation": "1796880712163444"
+    },
+    {
+      "bytes": 21007120,
+      "time": "2026-12-10T05:31:53Z",
+      "uri": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/train.log",
+      "generation": "1796880713849600"
+    }
+  ],
+  "b3_puzzles": 267,
+  "b4_puzzles": 287,
+  "groups_per_step": 16,
+  "samples_per_group": 8
+}

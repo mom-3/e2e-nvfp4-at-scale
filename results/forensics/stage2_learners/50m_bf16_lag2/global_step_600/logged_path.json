@@ -1,0 +1,24 @@
+{
+  "run": "50m_bf16_lag2",
+  "step": 600,
+  "source": "/tmp/forensics_ckpts/stage2/50m_bf16_lag2/metrics.jsonl",
+  "last_drift_checks": [
+    {
+      "step": 599,
+      "array": 3.907068067734362e-05,
+      "log": 3.907068067734362e-05,
+      "relative_error": 0.0
+    },
+    {
+      "step": 600,
+      "array": 4.042156085968021e-05,
+      "log": 4.0421560859680216e-05,
+      "relative_error": 2.220446049250313e-16
+    }
+  ],
+  "all_master_displacement": 1.7050515180253478,
+  "all_master_path_lower": 9.33551461504317,
+  "all_master_path_upper": 9.55765931857263,
+  "net_over_path_lower": 0.17839634801714038,
+  "net_over_path_upper": 0.18264140632138715
+}

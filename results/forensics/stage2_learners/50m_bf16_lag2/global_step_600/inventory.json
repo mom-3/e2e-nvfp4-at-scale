@@ -1,0 +1,14 @@
+{
+  "run": "50m_bf16_lag2",
+  "version": 600,
+  "lag": 2,
+  "input": "/tmp/forensics_ckpts/stage2_learners/50m_bf16_lag2/global_step_600/actor/learner.pt",
+  "input_sha256": "f702b091f65f5e3af39e2caedd0de21a8a339882a67a227117067ecc7ab967dc",
+  "input_bytes": 1134867969,
+  "sft_sha256": "b67ef35fa62ffbfaba76d5787daf49ed83f1b540681fba0cf0d098a893065cc1",
+  "snapshot_versions": [
+    598,
+    599,
+    600
+  ]
+}

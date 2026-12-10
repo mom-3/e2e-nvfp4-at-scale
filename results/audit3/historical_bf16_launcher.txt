@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p /var/lib/neon-eval-bf16
+cd /var/lib/neon-eval-bf16
+exec >startup.log 2>&1
+
+export PYTHONUNBUFFERED=1
+python_bin="/opt/pytorch/bin/python"
+if [[ ! -x "$python_bin" ]]; then
+    python_bin="$(command -v python3)"
+fi
+
+"$python_bin" -m pip install -q --no-cache-dir huggingface_hub transformers safetensors numpy
+
+cat <<'PYEOF' > eval_bf16.py
+import json, os, time
+import numpy as np
+import torch
+from huggingface_hub import hf_hub_download, snapshot_download
+from transformers import AutoModelForCausalLM
+
+REV_DATA = "81064f21579377904e99259e07c2bd40ffc54805"
+REV_MODELS = "febdb56dda84459f7d0056581b22ace1f03df7d6"
+
+CKPTS = [
+    ("5m",  "2.1B",  "model_5m_2.1B"),
+    ("5m",  "6.3B",  "model_5m_6.3B"),
+    ("5m",  "11B",   "model_5m_11B"),
+    ("10m", "0.92B", "model_10m_0.92B"),
+    ("10m", "2.7B",  "model_10m_2.7B"),
+    ("10m", "4.6B",  "model_10m_4.6B"),
+    ("10m", "9.2B",  "model_10m_9.2B"),
+    ("20m", "0.53B", "model_20m_0.53B"),
+    ("20m", "1.6B",  "model_20m_1.6B"),
+    ("20m", "2.6B",  "model_20m_2.6B"),
+    ("20m", "5.3B",  "model_20m_5.3B"),
+    ("20m", "11B",   "model_20m_11B"),
+    ("50m", "0.69B", "model_50m_0.69B"),
+    ("50m", "1.1B",  "model_50m_1.1B"),
+    ("50m", "2.3B",  "model_50m_2.3B"),
+    ("50m", "4.6B",  "model_50m_4.6B"),
+    ("50m", "9.2B",  "model_50m_9.2B"),
+]
+
+# Download raw.10733.npy
+print("Downloading raw.10733.npy...")
+shard_path = hf_hub_download(
+    repo_id="pavelslab-nyu/pretrain_v1_54B",
+    filename="shard_0000/raw.10733.npy",
+    repo_type="dataset",
+    revision=REV_DATA,
+    local_dir="/var/lib/neon-eval-bf16/data",
+)
+arr = np.load(shard_path)
+block_size = 1024
+n_blocks = len(arr) // block_size
+tokens = torch.from_numpy(arr[:n_blocks * block_size].reshape(n_blocks, block_size).astype(np.int64))
+print(f"Loaded shard {shard_path}: {len(arr)} tokens -> {n_blocks} blocks of {block_size}")
+
+device = torch.device("cuda")
+batch_size = 64
+results = []
+
+for size, tok_label, subdir in CKPTS:
+    t0 = time.time()
+    local_dir = f"/var/lib/neon-eval-bf16/ckpts/{subdir}"
+    snapshot_download(
+        repo_id="pavelslab-nyu/Chess-Pretrain-Models",
+        revision=REV_MODELS,
+        allow_patterns=[f"{subdir}/*"],
+        local_dir="/var/lib/neon-eval-bf16/ckpts",
+    )
+    model = AutoModelForCausalLM.from_pretrained(
+        local_dir,
+        torch_dtype=torch.bfloat16,
+    ).to(device)
+    model.eval()
+    total_loss = 0.0
+    n_batches = 0
+    with torch.no_grad():
+        for i in range(0, min(n_blocks, batch_size * 32), batch_size):
+            x = tokens[i:i + batch_size].to(device)
+            if x.size(0) == 0:
+                break
+            out = model(input_ids=x, labels=x)
+            total_loss += out.loss.item()
+            n_batches += 1
+    val_loss = total_loss / max(n_batches, 1)
+    dt = time.time() - t0
+    rec = {"size": size, "tokens": tok_label, "ckpt": subdir, "val_loss": val_loss, "n_batches": n_batches}
+    results.append(rec)
+    print(f"[DONE] {subdir:18s} val_loss={val_loss:.6f} ({n_batches} batches, {dt:.1f}s)", flush=True)
+    del model
+    torch.cuda.empty_cache()
+
+with open("/var/lib/neon-eval-bf16/pavel_bf16_val_loss.json", "w") as f:
+    json.dump(results, f, indent=2)
+print("Saved /var/lib/neon-eval-bf16/pavel_bf16_val_loss.json")
+PYEOF
+
+"$python_bin" eval_bf16.py
+gsutil cp /var/lib/neon-eval-bf16/pavel_bf16_val_loss.json \
+    gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/pavel_bf16_val_loss.json
+gsutil cp /var/lib/neon-eval-bf16/startup.log \
+    gs://memorylayers/neon-chess-h100-50m/20261208/wsd-anneal/eval_pavel_bf16.log
+echo "ALL_DONE"

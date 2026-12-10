@@ -1,0 +1,376 @@
+[
+  {
+    "id": "hu2te67c",
+    "name": "pretrain_10m_nvfp4",
+    "group": "pretrain",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "8jynk64k",
+    "name": "pretrain_20m_nvfp4",
+    "group": "pretrain",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "o68a627s",
+    "name": "pretrain_50m_nvfp4",
+    "group": "pretrain",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "i1vwsw86",
+    "name": "pretrain_5m_nvfp4",
+    "group": "pretrain",
+    "files": [
+      "artifact/4759935398/wandb_manifest.json",
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "q1sz9bqk",
+    "name": "pretrain_10m_bf16",
+    "group": "pretrain",
+    "files": [
+      "artifact/4759936140/wandb_manifest.json",
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "hcx357zg",
+    "name": "pretrain_20m_bf16",
+    "group": "pretrain",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "j2yylq8d",
+    "name": "pretrain_50m_bf16",
+    "group": "pretrain",
+    "files": [
+      "artifact/4759939300/wandb_manifest.json",
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "jfxdfwtn",
+    "name": "pretrain_5m_bf16",
+    "group": "pretrain",
+    "files": [
+      "artifact/4759940751/wandb_manifest.json",
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "4y5b8mr1",
+    "name": "sft_18_baselines",
+    "group": "sft",
+    "files": [
+      "artifact/4759802318/wandb_manifest.json",
+      "config.yaml",
+      "media/table/sft_and_rl_summary_0_536c23b8e5c284d9b6a2.table.json",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": [
+      {
+        "name": "run-4y5b8mr1-sft_and_rl_summary:v0",
+        "type": "run_table",
+        "entries": [
+          "sft_and_rl_summary.table.json"
+        ]
+      },
+      {
+        "name": "run-4y5b8mr1-history:v0",
+        "type": "wandb-history",
+        "entries": [
+          "0000.parquet"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "6r1q57al",
+    "name": "s1rl_10m_0.92B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "yq2vf3bw",
+    "name": "s1rl_10m_2.76B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "t7dl7856",
+    "name": "s1rl_10m_9.2B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "output.log",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "3dsq7n0f",
+    "name": "s1rl_20m_1.1B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "output.log",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "0e2s50xo",
+    "name": "s1rl_20m_3.3B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "ey4iljil",
+    "name": "s1rl_20m_11B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "output.log",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "c0vu83sl",
+    "name": "s1rl_20m_11B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "output.log",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "1y98p21s",
+    "name": "s1rl_20m_11B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "output.log",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "stz6005n",
+    "name": "s1rl_50m_0.92B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "6ar9d4kw",
+    "name": "s1rl_50m_2.76B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "97m7aeiu",
+    "name": "s1rl_50m_9.2B_nvfp4",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "e15jxvx9",
+    "name": "s1rl_10m_0.92B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "adsoiezy",
+    "name": "s1rl_10m_2.7B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "kvuoxofp",
+    "name": "s1rl_10m_9.2B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "2216eyd3",
+    "name": "s1rl_20m_1.6B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "flfzzix5",
+    "name": "s1rl_20m_2.6B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "00c83wlo",
+    "name": "s1rl_20m_11B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "pu0n9sac",
+    "name": "s1rl_50m_0.69B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "0uta8r3n",
+    "name": "s1rl_50m_2.3B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  },
+  {
+    "id": "24pripc6",
+    "name": "s1rl_50m_9.2B_bf16",
+    "group": "stage1-sync-rl",
+    "files": [
+      "config.yaml",
+      "requirements.txt",
+      "wandb-metadata.json",
+      "wandb-summary.json"
+    ],
+    "artifacts": []
+  }
+]
