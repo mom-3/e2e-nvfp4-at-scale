@@ -257,7 +257,9 @@ def main():
                             "shard": n,
                             "shard_sha256": shard_hashes[n],
                             "device": args.device,
-                            "hardware": torch.cuda.get_device_name() if args.device == "cuda" else platform.machine(),
+                            "hardware": torch.cuda.get_device_name()
+                            if args.device == "cuda"
+                            else platform.machine(),
                             "transformers": transformers.__version__,
                             "torch": torch.__version__,
                             "weight_sha256": weight_sha,

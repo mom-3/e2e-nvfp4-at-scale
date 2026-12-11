@@ -1,4 +1,4 @@
-"""Audit every Stage 2 training record and export scheduled, filtered B3+B4 scores."""
+"""Audit Stage 2 updates and export scheduled and terminal B3+B4 scores."""
 
 import argparse
 import ast
@@ -25,6 +25,17 @@ FIELD = re.compile(r"(?:^| - )([^: ]+):([-+.\deE]+)")
 START = re.compile(rb"TaskRunner hostname:|Resuming from [^\r\n]*global_step_(\d+)")
 VERSIONS = ("actor/learner_version", "actor/behavior_version", "actor/policy_lag")
 K3 = "rollout_corr/kl_k3"
+
+
+def terminal_b34(result):
+    counts = [result["benchmark"][tier]["puzzles"] for tier in ("B3", "B4")]
+    if counts != [267, 288] or result["samples_per_puzzle"] != 8:
+        raise ValueError("Terminal B3/B4 benchmark size or sampling protocol changed")
+    metrics = result["metrics"]
+    return sum(
+        metrics[f"val-chess/{tier}/pass@1"] * count
+        for tier, count in zip(("B3", "B4"), counts)
+    ) / sum(counts)
 
 
 def fetch(cache):
@@ -199,9 +210,9 @@ def read_run(folder, available=None):
             raise ValueError(
                 f"{name}: completion marker without terminal eval and config"
             )
-        if end != target or set(log_rows) != set(range(1, target + 1)):
+        if end < target or set(log_rows) != set(range(1, end + 1)):
             raise ValueError(
-                f"{name}: terminal trace differs from requested {target} steps"
+                f"{name}: incomplete trace for terminal checkpoint {target} or logged end {end}"
             )
         marker = json.loads((folder / "complete.json").read_text())
         final = json.loads((folder / "full_eval.json").read_text())
@@ -227,6 +238,10 @@ def read_run(folder, available=None):
         "log_configs": len(configs),
         "rows": rows,
         "end": end,
+        "target_steps": target,
+        "post_target_steps": sorted(step for step in metrics if step > target),
+        "benchmark_step": final.get("checkpoint_step"),
+        "final_b34": terminal_b34(final) if final else None,
         "complete": complete,
         "warmup_rows": warm,
         "violations": bad,
@@ -259,6 +274,7 @@ def read_run(folder, available=None):
     return summary, [
         {"size": size, "precision": family, "lag": lag, "step": s, "reward": r}
         for s, r in sorted(scores.items())
+        if s <= target
     ]
 
 
@@ -267,16 +283,32 @@ def main():
     ap.add_argument("cache", type=Path)
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--curves", type=Path, required=True)
+    ap.add_argument(
+        "--terminal-curves",
+        type=Path,
+        help="write terminal unfiltered B3+B4 pass@1 for completed runs and lag-zero anchors",
+    )
     args = ap.parse_args()
     available = fetch(args.cache) if args.fetch else None
     snapshot = args.cache / "snapshot.json"
     if snapshot.exists():
         available = {r["url"].split("#")[0] for r in json.loads(snapshot.read_text())}
-    summaries, curves = [], []
+    summaries, curves, terminal = [], [], []
     for folder in sorted(args.cache.glob("*_lag*")):
         row, data = read_run(folder, available)
         summaries.append(row)
         curves.extend(data)
+        if row["complete"]:
+            size, family, setting = folder.name.split("_")
+            terminal.append(
+                {
+                    "size": size,
+                    "precision": family,
+                    "lag": int(setting[3:]),
+                    "step": row["benchmark_step"],
+                    "reward": row["final_b34"],
+                }
+            )
     # Same filtered online metric and recipe in the matched, lag-zero Stage 1 anchors.
     anchors = {
         f"{s}_{budget}_{p}"
@@ -309,12 +341,33 @@ def main():
             or any(reason == "unreadable" for _, _, reason in r["nul_or_bad"])
         ):
             raise ValueError(f"Review {r['run']} before refreshing curves")
-    with args.curves.open("w") as out:
-        writer = csv.DictWriter(
-            out, fieldnames=["size", "precision", "lag", "step", "reward"]
-        )
-        writer.writeheader()
-        writer.writerows(curves)
+    outputs = [(args.curves, curves)]
+    if args.terminal_curves:
+        for name in sorted(anchors):
+            size, _, family = name.split("_")
+            path = ROOT / "results/stage1_sync_rl" / name / "full_eval.json"
+            result = json.loads(path.read_text())
+            if result["precision"] != family or result["lag"] != 0:
+                raise ValueError(f"{name}: inconsistent lag-zero anchor")
+            terminal.append(
+                {
+                    "size": size,
+                    "precision": family,
+                    "lag": 0,
+                    "step": result["checkpoint_step"],
+                    "reward": terminal_b34(result),
+                }
+            )
+        outputs.append((args.terminal_curves, terminal))
+    for path, values in outputs:
+        with path.open("w", newline="") as out:
+            writer = csv.DictWriter(
+                out,
+                fieldnames=["size", "precision", "lag", "step", "reward"],
+                lineterminator="\n",
+            )
+            writer.writeheader()
+            writer.writerows(values)
 
 
 if __name__ == "__main__":

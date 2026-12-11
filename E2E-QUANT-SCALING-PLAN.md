@@ -58,6 +58,11 @@
   - Group A (`BF16`), Group B (`E2E 4-bit`): `lag ∈ {0, 2, 4, 8, 16, 32, 64}` (`bs=64`, `pavel62k`).
   - Group C (`BF16-train + NVFP4-rollout`): `lag ∈ {0, 4}` + **`+TIS` control at `lag=0`**.
   - Group D (`20M` scale check): `lag ∈ {0, 16}` for `BF16` & `E2E 4-bit`.
+- **Zero-TIM Sanity Check:** Verify $\rho \equiv 1.0$ / `rollout_corr/kl_k3 ≈ 0` at `lag=0` (guaranteed by shared `CUDATurnRollout` + bit-exact `triton_quant.py`).
+- **Interaction & Bias Diagnostics (Honest Empirical Reporting):**
+  - Compute $\text{Interaction}(\text{Lag}) = (R_{\text{BF16},0} - R_{p,\text{Lag}}) - [(R_{\text{BF16},0} - R_{p,0}) + (R_{\text{BF16},0} - R_{\text{BF16},\text{Lag}})]$ (`< 0` Sub-additive, `≈ 0` Additive, `> 0` Super-additive). Note: 50M pilot (`grpo-long-160`) observed `e4m3 ≈ +0.31 pp` (Additive) and `nvfp4 ≈ +2.60 pp` (Super-additive).
+  - Separate **Variance (Slope Penalty)** vs. **Bias (Ceiling Penalty)** via `10M/20M` Sigmoid asymptotes $A_\infty$ and Pavel Section 4.1 **Tail Discovery vs. Wrong-Mode Amplification** breakdown.
+  - **Optional Mitigation (Phase 2.5):** If E2E NVFP4 remains super-additive due to clip bias + tail suppression, test whether asymmetric/wider clipping (e.g. `clip_ratio_high=0.28`), mild entropy regularization, or TIS reduces `Interaction(Lag)` toward Additive / Sub-additive.
 
 ### Phase 3: Compute Island System Model & 5 Core Figures
 - Calibrate roofline using published Blackwell GB300 specs (`4.5 bits/val` NVFP4, `8.25 bits/val` MXFP8, `16 bits/val` BF16).

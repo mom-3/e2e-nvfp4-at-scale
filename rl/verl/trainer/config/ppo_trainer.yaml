@@ -397,6 +397,8 @@ actor_rollout_ref:
 
   # Rollout model config.
   rollout:
+    # Local chess generation defaults to the learner's forward precision.
+    forward_precision: null
 
     # actor_rollout_ref.rollout.name: hf/vllm/sglang.
     name: vllm

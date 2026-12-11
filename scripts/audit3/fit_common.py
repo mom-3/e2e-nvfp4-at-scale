@@ -12,7 +12,7 @@ from scipy.optimize import least_squares
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/pavel_repro"))
-from analysis import OUT, arr, chin, chin_loss, csv_rows, params, score  # noqa: E402
+from analysis import OUT, arr, chin, chin_loss, csv_rows, params, score
 
 E_FIXED = 0.412
 PARAMS = ("E", "a", "b", "alpha", "beta")
@@ -105,21 +105,21 @@ def load_grid(files, shards):
         raise ValueError(
             f"Missing {len(missing)} checkpoint/shard records, including {min(missing)}"
         )
-    if len(set(d["sha256"] for d in datasets.values())) != len(shards):
+    if len({d["sha256"] for d in datasets.values()}) != len(shards):
         raise ValueError("Multiple selected shard labels refer to identical data")
     rows = []
     for (precision, name), (n, t) in grid.items():
         shard_means = {s: losses[precision, name, s] for s in shards}
         rows.append(
-            dict(
-                precision=precision,
-                checkpoint=name,
-                N=n,
-                T=t,
-                weight_sha256=weights[precision, name],
-                per_shard=shard_means,
-                L_pt=sum(shard_means.values()) / len(shards),
-            )
+            {
+                "precision": precision,
+                "checkpoint": name,
+                "N": n,
+                "T": t,
+                "weight_sha256": weights[precision, name],
+                "per_shard": shard_means,
+                "L_pt": sum(shard_means.values()) / len(shards),
+            }
         )
     return rows, datasets, runtime
 
@@ -176,14 +176,14 @@ def main():
     per_family, pooled = fit(rows)
     print(
         json.dumps(
-            dict(
-                runtime=runtime,
-                shards=shards,
-                checkpoint_loss="equal mean of shard means",
-                checkpoints=rows,
-                per_family=per_family,
-                pooled_fixed_floor=pooled,
-            ),
+            {
+                "runtime": runtime,
+                "shards": shards,
+                "checkpoint_loss": "equal mean of shard means",
+                "checkpoints": rows,
+                "per_family": per_family,
+                "pooled_fixed_floor": pooled,
+            },
             indent=2,
             allow_nan=False,
         )

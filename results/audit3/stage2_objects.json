@@ -25,23 +25,53 @@
     "md5": "U4s6i/DUv4+sHElK06/hCg=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/metrics.jsonl#1796879247952017",
-    "updated": "2026-12-10T05:07:27.958000+00:00",
-    "md5": "llFDJiQe48pDzI3R/TMicA=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/complete.json#1796880991910654",
+    "updated": "2026-12-10T05:36:31.913000+00:00",
+    "md5": "Qh6Wh4HTEIToPSyMRcbAaQ=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/train.log#1796879249754012",
-    "updated": "2026-12-10T05:07:29.760000+00:00",
-    "md5": "STcxfwkyOV6EVJV1Jn5PVg=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/config.yaml#1796880990375160",
+    "updated": "2026-12-10T05:36:30.378000+00:00",
+    "md5": "UAc1NplGIx/T4TjfqqaZiw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/metrics.jsonl#1796880689109622",
-    "updated": "2026-12-10T05:31:29.116000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/full_eval.json#1796880985361480",
+    "updated": "2026-12-10T05:36:25.364000+00:00",
+    "md5": "ZOfyHk5eti9tOSk2tBlO3Q=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/metrics.jsonl#1796880986879764",
+    "updated": "2026-12-10T05:36:26.886000+00:00",
+    "md5": "fg2gEWcEbAENcvBavSAAIA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/20m_nvfp4_lag16/train.log#1796880988838908",
+    "updated": "2026-12-10T05:36:28.846000+00:00",
+    "md5": "Y+N/aKu6u6q/GidfEEcVsQ=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/complete.json#1796881439696064",
+    "updated": "2026-12-10T05:43:59.698000+00:00",
+    "md5": "5hYlh8+EU+sqnAn4X/EatA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/config.yaml#1796881438152390",
+    "updated": "2026-12-10T05:43:58.155000+00:00",
+    "md5": "/JOVQJywlUvi7+gTkwUeBg=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/full_eval.json#1796881433311074",
+    "updated": "2026-12-10T05:43:53.314000+00:00",
+    "md5": "iXSyHaAFOpr2t+Qp8riehA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/metrics.jsonl#1796881434835703",
+    "updated": "2026-12-10T05:43:54.844000+00:00",
     "md5": "kurPEee3cE1t63oEx6Hi4Q=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/train.log#1796880690896054",
-    "updated": "2026-12-10T05:31:30.904000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag16/train.log#1796881436692113",
+    "updated": "2026-12-10T05:43:56.698000+00:00",
     "md5": "xU71sPRfsF4jmgmoNy2W7Q=="
   },
   {
@@ -70,13 +100,28 @@
     "md5": "+HCTusec9TuT7zZIvuOJJw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/metrics.jsonl#1796880708181541",
-    "updated": "2026-12-10T05:31:48.188000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/complete.json#1796880730736493",
+    "updated": "2026-12-10T05:32:10.739000+00:00",
+    "md5": "zYU+Bbj48tcYfqsWCXzi/g=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/config.yaml#1796880729168778",
+    "updated": "2026-12-10T05:32:09.171000+00:00",
+    "md5": "1pw4lYY441HOOWanyhgD5w=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/full_eval.json#1796880724247699",
+    "updated": "2026-12-10T05:32:04.250000+00:00",
+    "md5": "js1fwmkETuF7JhMCyzdB8Q=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/metrics.jsonl#1796880725868784",
+    "updated": "2026-12-10T05:32:05.876000+00:00",
     "md5": "9gFIPQeIxYIEfkKkqrbLEw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/train.log#1796880710108432",
-    "updated": "2026-12-10T05:31:50.116000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag32/train.log#1796880727719500",
+    "updated": "2026-12-10T05:32:07.728000+00:00",
     "md5": "xN2NJZN0Ujj653sbI/jJUQ=="
   },
   {
@@ -130,13 +175,28 @@
     "md5": "X+zZ2Bk3TFVe6/xWCJ2Buw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/metrics.jsonl#1796880164457933",
-    "updated": "2026-12-10T05:22:44.464000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/complete.json#1796883107119796",
+    "updated": "2026-12-10T06:11:47.122000+00:00",
+    "md5": "++J/+fPDzTaoPgIM9Ita5Q=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/config.yaml#1796883105611844",
+    "updated": "2026-12-10T06:11:45.614000+00:00",
+    "md5": "tuGReNMlcJ/O3CRYCuOu3Q=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/full_eval.json#1796883100847498",
+    "updated": "2026-12-10T06:11:40.849000+00:00",
+    "md5": "rH3ZUVMBpAxtiUYAC42Vdg=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/metrics.jsonl#1796883102350391",
+    "updated": "2026-12-10T06:11:42.360000+00:00",
     "md5": "HbE8scrofER+sTywmOlsMQ=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/train.log#1796880166194056",
-    "updated": "2026-12-10T05:22:46.202000+00:00",
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_bf16_lag8/train.log#1796883104124108",
+    "updated": "2026-12-10T06:11:44.132000+00:00",
     "md5": "vtzG5++64SCtzlqYZBOWjQ=="
   },
   {
@@ -190,63 +250,153 @@
     "md5": "ABQ/bcp+/veGNvhARg8Z2w=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/metrics.jsonl#1796880734506149",
-    "updated": "2026-12-10T05:32:14.512000+00:00",
-    "md5": "TXIDj4CrFZx2m20YJplojw=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/complete.json#1796890556149188",
+    "updated": "2026-12-10T08:15:56.151000+00:00",
+    "md5": "jj1jZVxuaDoZWNA3QHdpoA=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/train.log#1796880736169256",
-    "updated": "2026-12-10T05:32:16.176000+00:00",
-    "md5": "WzQKcUoewYy2b9jd9LqpQw=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/config.yaml#1796890554691307",
+    "updated": "2026-12-10T08:15:54.693000+00:00",
+    "md5": "G38BcEgkN4Hh+I2MIQdukg=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/metrics.jsonl#1796880712163444",
-    "updated": "2026-12-10T05:31:52.169000+00:00",
-    "md5": "CgbXa+rf8VebGpJxQtg9Jw=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/full_eval.json#1796890550216848",
+    "updated": "2026-12-10T08:15:50.220000+00:00",
+    "md5": "vpS8Ql5EN0Tj4IaXqVYayA=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/train.log#1796880713849600",
-    "updated": "2026-12-10T05:31:53.856000+00:00",
-    "md5": "XJ5dtl7SZvgifG1thHsTZQ=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/metrics.jsonl#1796890551647323",
+    "updated": "2026-12-10T08:15:51.656000+00:00",
+    "md5": "N7ORxegS5fodSiBnzKcqvg=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/metrics.jsonl#1796880731267273",
-    "updated": "2026-12-10T05:32:11.274000+00:00",
-    "md5": "OhbqGl5gDAb+Ri6ju5ruLQ=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag16/train.log#1796890553325500",
+    "updated": "2026-12-10T08:15:53.332000+00:00",
+    "md5": "dPaYlVIj+LjO/BR0hpZWmg=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/train.log#1796880732874861",
-    "updated": "2026-12-10T05:32:12.882000+00:00",
-    "md5": "9MmFmd54fJmX/8ZvIxYvxA=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/complete.json#1796896973711590",
+    "updated": "2026-12-10T10:02:53.714000+00:00",
+    "md5": "0G3OXxlyNVrzpnWtiOU4Yw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/metrics.jsonl#1796880739995119",
-    "updated": "2026-12-10T05:32:20.001000+00:00",
-    "md5": "aaB8QOSlefDZLPvwTZAcPw=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/config.yaml#1796896972147774",
+    "updated": "2026-12-10T10:02:52.150000+00:00",
+    "md5": "4Qhc+s4iGl2kBmd9PxqutA=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/train.log#1796880741935354",
-    "updated": "2026-12-10T05:32:21.943000+00:00",
-    "md5": "HZipstM0EJdGuelVgqXcFA=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/full_eval.json#1796896967222413",
+    "updated": "2026-12-10T10:02:47.224000+00:00",
+    "md5": "4W3V2jQcwPOTyiYHqcnVIQ=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/metrics.jsonl#1796880773729659",
-    "updated": "2026-12-10T05:32:53.737000+00:00",
-    "md5": "D4OfuT2r1V69ASNK+ZskYg=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/metrics.jsonl#1796896968667714",
+    "updated": "2026-12-10T10:02:48.676000+00:00",
+    "md5": "JoTeVyJfRBqQKuWrvZMgxA=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/train.log#1796880775451139",
-    "updated": "2026-12-10T05:32:55.458000+00:00",
-    "md5": "VbZhVKN1c/mcCCHkqtuFuQ=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag2/train.log#1796896970559013",
+    "updated": "2026-12-10T10:02:50.566000+00:00",
+    "md5": "M5x/7BlkxLG0vbBBouAk+A=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/metrics.jsonl#1796880763713837",
-    "updated": "2026-12-10T05:32:43.720000+00:00",
-    "md5": "eVKv1zTuvwdJKQYi7PnV/w=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/complete.json#1796902272872975",
+    "updated": "2026-12-10T11:31:12.876000+00:00",
+    "md5": "mfzxNswrcLMe2TaujmvFuw=="
   },
   {
-    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/train.log#1796880765358125",
-    "updated": "2026-12-10T05:32:45.367000+00:00",
-    "md5": "C2nG717dzHLolb6u3QD24A=="
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/config.yaml#1796902271189924",
+    "updated": "2026-12-10T11:31:11.192000+00:00",
+    "md5": "8oDrBsyfzJwHjj9ehRU2tA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/full_eval.json#1796902266290850",
+    "updated": "2026-12-10T11:31:06.293000+00:00",
+    "md5": "5KyaVmd6LBV/tvtH8tMerw=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/metrics.jsonl#1796902267841690",
+    "updated": "2026-12-10T11:31:07.850000+00:00",
+    "md5": "FhSnmMo59zbhH3JZk5FykQ=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag32/train.log#1796902269613037",
+    "updated": "2026-12-10T11:31:09.620000+00:00",
+    "md5": "JQJnpNxLJO3s+2Hhlhk68w=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/complete.json#1796902439024268",
+    "updated": "2026-12-10T11:33:59.027000+00:00",
+    "md5": "Q0ktL1aPDE9QNjPzGSs1IA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/config.yaml#1796902437517302",
+    "updated": "2026-12-10T11:33:57.520000+00:00",
+    "md5": "wg4AyQFFavytAeH+xbzHyg=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/full_eval.json#1796902432533857",
+    "updated": "2026-12-10T11:33:52.535000+00:00",
+    "md5": "jLCTyEN9ki4s99y90Uxttw=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/metrics.jsonl#1796902434077302",
+    "updated": "2026-12-10T11:33:54.086000+00:00",
+    "md5": "XKrgt+YKIPgH0epz4BWI1A=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag4/train.log#1796902435991587",
+    "updated": "2026-12-10T11:33:55.999000+00:00",
+    "md5": "3CDzfK9XxW1aDH/k329T9g=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/complete.json#1796890784635131",
+    "updated": "2026-12-10T08:19:44.637000+00:00",
+    "md5": "1jmG6NS6h7ukvRTc17tbZQ=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/config.yaml#1796890783114489",
+    "updated": "2026-12-10T08:19:43.116000+00:00",
+    "md5": "QQp7IquPmGrSsRYMp3dJXw=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/full_eval.json#1796890778582322",
+    "updated": "2026-12-10T08:19:38.585000+00:00",
+    "md5": "1Xnwzj9gFAJZ83tggM5wow=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/metrics.jsonl#1796890780023313",
+    "updated": "2026-12-10T08:19:40.031000+00:00",
+    "md5": "xQzw2/1X7hcdFcPzfod1eA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag64/train.log#1796890781785072",
+    "updated": "2026-12-10T08:19:41.792000+00:00",
+    "md5": "UUjNFJiqeiBJ+gAC8PyJOA=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/complete.json#1796885815448310",
+    "updated": "2026-12-10T06:56:55.451000+00:00",
+    "md5": "OE6U/W6GXohzJRN8vG+52Q=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/config.yaml#1796885813975640",
+    "updated": "2026-12-10T06:56:53.978000+00:00",
+    "md5": "dcoWpZDxaXdK2zJdzreZOQ=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/full_eval.json#1796885809395782",
+    "updated": "2026-12-10T06:56:49.398000+00:00",
+    "md5": "VAN1+UEBV2BoNRWu27IcnQ=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/metrics.jsonl#1796885810872266",
+    "updated": "2026-12-10T06:56:50.878000+00:00",
+    "md5": "tugvOSix0FdQBDEge2P5og=="
+  },
+  {
+    "url": "gs://memorylayers/neon-chess-h100-50m/20261209/stage2-async-lag/50m_nvfp4_lag8/train.log#1796885812599004",
+    "updated": "2026-12-10T06:56:52.614000+00:00",
+    "md5": "CrIVdMcKAzv6O+Y+EqWWEg=="
   }
 ]
