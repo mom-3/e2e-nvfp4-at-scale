@@ -1464,7 +1464,9 @@ class RayPPOTrainer:
 
         # perform validation before training
         # currently, we only support validation using the reward_function.
-        if self.val_reward_fn is not None and self.config.trainer.get("val_before_train", True):
+        # A resumed local chess worker already restored the validation RNG after this pass.
+        needs_initial_val = not (self.global_steps and self.config.trainer.get("initial_validation_already_complete", False))
+        if needs_initial_val and self.val_reward_fn is not None and self.config.trainer.get("val_before_train", True):
             val_metrics = self._validate()
             assert val_metrics, f"{val_metrics=}"
             pprint(f"Initial validation metrics: {val_metrics}")

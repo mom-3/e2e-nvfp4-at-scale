@@ -144,16 +144,26 @@ else
     export PRECISION POLICY_LAG MODEL_DIR="$WORK/model/final"
     storage cp "$SFT_URI" sft_final.tar
     tar -xf sft_final.tar -C model
+    resume_uri="$ROOT/_spot_resume/$NAME.tar"
+    checkpoint() { python repo/scripts/pilot_50m/spot_checkpoint.py "$1" "$RUN_DIR" "$resume_uri" "$POLICY_LAG"; }
+    checkpoint restore
     (
         while sleep 30; do
             for file in metrics.jsonl train.log; do
                 if [[ -s "$RUN_DIR/$file" ]]; then storage cp "$RUN_DIR/$file" "$REMOTE/$file" || true; fi
             done
+            checkpoint save || echo "Retrying checkpoint publication on next sync"
         done
     ) &
     sync_pid=$!
     trap 'kill "$sync_pid" 2>/dev/null || true' EXIT
-    bash repo/scripts/pilot_50m/stage2.sh 2>&1 | tee "$RUN_DIR/train.log"
+    recovered_step=$(cat "$RUN_DIR/latest_checkpointed_iteration.txt" 2>/dev/null || echo 0)
+    training_args=()
+    if (( recovered_step > 0 )); then training_args+=(+trainer.initial_validation_already_complete=True); fi
+    if (( recovered_step < 600 )); then
+        bash repo/scripts/pilot_50m/stage2.sh "${training_args[@]}" 2>&1 | tee -a "$RUN_DIR/train.log"
+    fi
+    checkpoint save
     kill "$sync_pid" || true
     wait "$sync_pid" || true
     trap - EXIT
