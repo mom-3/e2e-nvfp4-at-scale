@@ -14,7 +14,10 @@ import tarfile
 import time
 from threading import Event
 
-from arms import ARMS, ROOT, lag
+if __package__:
+    from .arms import ARMS, ROOT, lag
+else:
+    from arms import ARMS, ROOT, lag
 
 SNAPSHOT_STEPS = (1, 49, 50, 199, 200, 599, 600)
 
@@ -77,11 +80,12 @@ def recovery_hashes(root, step):
 
 
 class Worker:
-    def __init__(self):
+    def __init__(self, *, condition=None, canonical=None, policy_lag=None):
         self.arm = os.environ["ARM"]
-        self.name = ARMS[self.arm]
+        self.name = ARMS[self.arm] if condition is None else condition
+        self.policy_lag = lag(self.arm) if policy_lag is None else policy_lag
         self.run = Path(os.environ["RUN_DIR"])
-        self.canonical = f"{ROOT}/{self.arm}"
+        self.canonical = f"{ROOT}/{self.arm}" if canonical is None else canonical
         self.commit = os.environ["CODE_COMMIT"]
         self.remote = f"{self.canonical}/_revisions/{self.commit}"
         self.identity = dict(arm=self.arm, condition=self.name, commit=self.commit, seed=42,
@@ -121,18 +125,20 @@ class Worker:
                 raise ValueError(f"Resume pointer treatment mismatch: {key}")
 
 
-    def status(self, gpu_stats):
+    def status(self, gpu_stats, *, gpu_processes=None):
         steps = metric_prefix(self.run, 600)
         row = json.loads(steps[-1]) if steps else {}
         if row:
             version = row["step"] - 1
-            age = min(version, lag(self.arm))
+            age = min(version, self.policy_lag)
             if (row["actor/learner_version"], row["actor/behavior_version"], row["actor/policy_lag"]) != (
                 version, version-age, age
             ):
                 raise ValueError(f"Unexpected learner/behavior ages at {version}: {row}")
         state = dict(self.identity, **self.treatment, utc=time.time(), last_step=row.get("step", 0),
                      startup_passed=(self.run / "startup_ok.json").exists(), gpu=gpu_stats)
+        if gpu_processes is not None:
+            state["gpu_processes"] = gpu_processes
         write_json(self.run / "status.json", state)
         storage("cp", self.run / "status.json", self.remote + "/status.json")
 
@@ -307,7 +313,7 @@ class Worker:
             data["precision"],
             data["rollout_precision"],
             data["lag"],
-        ) != (600, 32, 42, 8, "nvfp4", "nvfp4", lag(self.arm)) or not data["metrics"]:
+        ) != (600, 32, 42, 8, "nvfp4", "nvfp4", self.policy_lag) or not data["metrics"]:
             raise ValueError("Final benchmark identity mismatch")
         for key in ("treatment_identity", "treatment_sha256", "loss_mode", "backward_precision"):
             if data.get(key) != self.treatment[key]:

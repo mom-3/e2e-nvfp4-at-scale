@@ -17,7 +17,7 @@ from transformers import AutoModelForCausalLM
 from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
-from llm_tokens.chess.rl_identity import checkpoint_identity, input_sha256, treatment_sha256, validate_checkpoint_identity
+from llm_tokens.chess.rl_identity import checkpoint_identity, input_sha256, projection_options, treatment_sha256, validate_checkpoint_identity
 from llm_tokens.chess.rope import assert_rotary_config
 from verl import DataProto
 from verl.trainer.main_ppo import create_rl_dataset
@@ -115,7 +115,8 @@ def evaluate(config, checkpoint, directory, batch_size, seed, *, sft_export=None
     learner_sha = input_sha256(weights) if checkpoint is not None and treatment["arm"] is not None else None
     require_finite(model.named_parameters(), step=step, phase="full_benchmark_checkpoint")
     prepare_training_model(model, rollout_precision, "adamw",
-                           backward_mode=actor_config.model.get("backward_precision", "fp32"))
+                           backward_mode=actor_config.model.get("backward_precision", "fp32"),
+                           **projection_options(actor_config.model))
     install_attention(model, attention)
     model.to("cuda").eval()
     actor_config.rollout.calculate_log_probs = False

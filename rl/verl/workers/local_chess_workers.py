@@ -11,7 +11,7 @@ from transformers import AutoModelForCausalLM, get_scheduler
 from llm_tokens.chess.attention_ablation import AttentionOptions, install_attention
 from llm_tokens.chess.numerics import require_finite
 from llm_tokens.chess.projection_precision import prepare_training_model
-from llm_tokens.chess.rl_identity import checkpoint_identity, treatment_sha256, validate_checkpoint_identity
+from llm_tokens.chess.rl_identity import checkpoint_identity, projection_options, treatment_sha256, validate_checkpoint_identity
 from llm_tokens.chess.rope import assert_rotary_config
 from llm_tokens.chess.xla_ops import restore_tied_embeddings
 from verl import DataProto
@@ -101,11 +101,13 @@ class LocalChessWorkerGroup:
             assert_rotary_config(model, self.config.model.rope_theta)
         precision = precision or self.config.model.forward_precision
         backward_precision = self.config.model.get("backward_precision", "fp32")
-        prepare_training_model(model, precision, "adamw", backward_mode=backward_precision)
+        # All treatment arms use the same frozen A00 reference for the KL penalty.
+        options = {} if reference else projection_options(self.config.model)
+        prepare_training_model(model, precision, "adamw", backward_mode=backward_precision, **options)
         attention = self.ref_attention_options if reference else self.attention_options
         install_attention(model, attention)
         assert model._projection_backward_precision == backward_precision
-        print(f"[GRPO] forward_precision={precision} backward_precision={backward_precision} attention={attention} reference={reference}", flush=True)
+        print(f"[GRPO] forward_precision={precision} backward_precision={backward_precision} attention={attention} reference={reference} projection_options={options}", flush=True)
         model = model.to(self.device)
         restore_tied_embeddings(model)
         return model

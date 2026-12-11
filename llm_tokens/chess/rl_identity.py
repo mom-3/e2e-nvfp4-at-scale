@@ -24,6 +24,20 @@ EXPECTED = {
     "A13": ("vanilla", 0.2, 0, "math", "native", 2048, False),
 }
 NATIVE_ATTENTION = {"backend": "native", "compute_dtype": "native", "key_extent": 0}
+PROJECTION_OPTIONS = ("decoded_backward", "act_four_over_six", "tm_layout")
+TM_EXPECTED = {
+    "T01": (True, False, False),
+    "T02": (False, True, False),
+    "T03": (False, False, True),
+    "T04": (True, True, True),
+}
+
+
+def projection_options(config):
+    options = {key: config.get(key, False) for key in PROJECTION_OPTIONS}
+    if any(type(value) is not bool for value in options.values()):
+        raise ValueError(f"Projection options must be booleans: {options}")
+    return options
 
 
 def treatment_sha256(identity):
@@ -89,6 +103,9 @@ def checkpoint_identity(config):
         "rope_theta": model.get("rope_theta"),
         "rollout_seed": rollout.get("seed", 42),
     }
+    options = projection_options(model)
+    if any(options.values()) or arm in TM_EXPECTED:
+        identity.update(options)
     if arm is not None:
         settings = (
             loss,
@@ -99,8 +116,10 @@ def checkpoint_identity(config):
             attention["key_extent"],
             identity["collect_full_log_probs"],
         )
-        if arm not in EXPECTED or settings != EXPECTED[arm]:
-            raise ValueError(f"Configured ablation {arm} disagrees with its approved treatment: {settings}")
+        expected_settings = BASE if arm in TM_EXPECTED else EXPECTED.get(arm)
+        expected_options = TM_EXPECTED.get(arm, (False, False, False))
+        if settings != expected_settings or tuple(options.values()) != expected_options:
+            raise ValueError(f"Configured ablation {arm} disagrees with its approved treatment: {settings}, {options}")
         required = {
             "precision": "nvfp4",
             "rollout_precision": "nvfp4",
@@ -145,6 +164,7 @@ def validate_checkpoint_identity(state, config, *, expected_step=None):
             )
     elif (
         expected["arm"] is not None
+        or any(expected.get(key, False) for key in PROJECTION_OPTIONS)
         or expected["loss_mode"] in ("raw_pg", "token_is", "tis2", "tis2_sc")
         or expected["clip_ratio_high"] == 1e10
         or expected["attention"] != NATIVE_ATTENTION

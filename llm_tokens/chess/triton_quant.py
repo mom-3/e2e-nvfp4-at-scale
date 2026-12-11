@@ -71,40 +71,11 @@ def _e4m3_act_kernel(
 
 
 @triton.jit
-def _nvfp4_act_kernel(
-    x_ptr,
-    out_ptr,
-    K,
-    stride_xm,
-    stride_om,
-    NUM_BLOCKS: tl.constexpr,
-    FLT_MIN: tl.constexpr,
-    EXPONENT_BITS: tl.constexpr,
-):
-    row = tl.program_id(0)
-    b_offs = tl.arange(0, NUM_BLOCKS)
-    e_offs = tl.arange(0, 16)
-    col_offs = b_offs[:, None] * 16 + e_offs[None, :]
-    mask = col_offs < K
-    x = tl.load(x_ptr + row * stride_xm + col_offs, mask=mask, other=0.0).to(tl.float32)
-
-    # Per-token outer scale (over all K elements)
-    row_amax = tl.max(tl.max(tl.abs(x), axis=1), axis=0)
-    flt_min = tl.full((), FLT_MIN, tl.float32)
-    inv_2688 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 2688.0, tl.float32))
-    outer = tl.maximum(row_amax * inv_2688, flt_min)
-    target = tl.div_rn(x, outer)
-
-    # Per-16-element block scale in E4M3
-    blk_amax = tl.max(tl.abs(target), axis=1)
-    inv_6 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 6.0, tl.float32))
-    blk_scale_in = blk_amax * inv_6
-    blk_scale = _nvfp4_block_scale(blk_scale_in, EXPONENT_BITS)[:, None]
+def _decode_nvfp4(target, blk_scale, outer):
     denom = tl.where(blk_scale == 0.0, 1.0, blk_scale)
     norm = tl.div_rn(target, denom)
     mag = tl.abs(norm)
 
-    # Finite E2M1 codebook rounding (even code indices own ties)
     rounded = tl.where(mag > 0.25, 0.5, 0.0)
     rounded = tl.where(mag >= 0.75, 1.0, rounded)
     rounded = tl.where(mag > 1.25, 1.5, rounded)
@@ -115,7 +86,52 @@ def _nvfp4_act_kernel(
 
     signed = libdevice.copysign(rounded, norm)
     signed = tl.where(norm == 0.0, norm, signed)
-    decoded = (signed * blk_scale) * outer
+    return (signed * blk_scale) * outer
+
+
+@triton.jit
+def _nvfp4_quant_tile(x_f32, FLT_MIN: tl.constexpr, EXPONENT_BITS: tl.constexpr, FOUR_OVER_SIX: tl.constexpr):
+    """One quantizer for direct projection inputs, RMSNorm and SwiGLU."""
+    row_amax = tl.max(tl.max(tl.abs(x_f32), axis=1), axis=0)
+    flt_min = tl.full((), FLT_MIN, tl.float32)
+    inv_2688 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 2688.0, tl.float32))
+    outer = tl.maximum(row_amax * inv_2688, flt_min)
+    target = tl.div_rn(x_f32, outer)
+    blk_amax = tl.max(tl.abs(target), axis=1)
+    inv_6 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 6.0, tl.float32))
+    scale6 = _nvfp4_block_scale(blk_amax * inv_6, EXPONENT_BITS)[:, None]
+    decoded = _decode_nvfp4(target, scale6, outer)
+    if FOUR_OVER_SIX:
+        scale4 = _nvfp4_block_scale(blk_amax * 0.25, EXPONENT_BITS)[:, None]
+        candidate = _decode_nvfp4(target, scale4, outer)
+        # A fused multiply-subtract could score an unrounded reconstruction.
+        # Sum the 16 FP32 error magnitudes in FP64 to avoid layout-sensitive ties.
+        err4 = tl.sum(tl.abs(libdevice.sub_rn(x_f32, candidate)).to(tl.float64), axis=1)
+        err6 = tl.sum(tl.abs(libdevice.sub_rn(x_f32, decoded)).to(tl.float64), axis=1)
+        decoded = tl.where((err4 < err6)[:, None], candidate, decoded)
+    return decoded.to(tl.bfloat16)
+
+
+@triton.jit
+def _nvfp4_act_kernel(
+    x_ptr,
+    out_ptr,
+    K,
+    stride_xm,
+    stride_om,
+    NUM_BLOCKS: tl.constexpr,
+    FLT_MIN: tl.constexpr,
+    EXPONENT_BITS: tl.constexpr,
+    FOUR_OVER_SIX: tl.constexpr,
+):
+    row = tl.program_id(0)
+    b_offs = tl.arange(0, NUM_BLOCKS)
+    e_offs = tl.arange(0, 16)
+    col_offs = b_offs[:, None] * 16 + e_offs[None, :]
+    mask = col_offs < K
+    x = tl.load(x_ptr + row * stride_xm + col_offs, mask=mask, other=0.0).to(tl.float32)
+
+    decoded = _nvfp4_quant_tile(x, FLT_MIN, EXPONENT_BITS, FOUR_OVER_SIX)
     tl.store(out_ptr + row * stride_om + col_offs, decoded.to(tl.bfloat16), mask=mask)
 
 
@@ -150,7 +166,7 @@ def quantize_activation_triton(value: torch.Tensor, mode: str) -> torch.Tensor:
         )
         return out.reshape(orig_shape)
 
-    if mode == "nvfp4":
+    if mode in ("nvfp4", "nvfp4_act_4over6"):
         if K % 16 != 0:
             raise ValueError("NVFP4 projection K must be divisible by 16")
         num_blocks = triton.next_power_of_2(K // 16)
@@ -164,6 +180,7 @@ def quantize_activation_triton(value: torch.Tensor, mode: str) -> torch.Tensor:
             NUM_BLOCKS=num_blocks,
             FLT_MIN=_FLT_MIN,
             EXPONENT_BITS=_SCALE_EXPONENT_BITS,
+            FOUR_OVER_SIX=mode == "nvfp4_act_4over6",
             num_warps=4 if num_blocks <= 64 else 8,
         )
         return out.reshape(orig_shape)
@@ -182,35 +199,6 @@ def _quantize_activation_triton_fake(value: torch.Tensor, mode: str) -> torch.Te
 
 
 @triton.jit
-def _nvfp4_quant_tile(x_f32, FLT_MIN: tl.constexpr, EXPONENT_BITS: tl.constexpr):
-    """Bit-exact NVFP4 quantization on a 2D [NUM_BLOCKS, 16] FP32 register tile."""
-    row_amax = tl.max(tl.max(tl.abs(x_f32), axis=1), axis=0)
-    flt_min = tl.full((), FLT_MIN, tl.float32)
-    inv_2688 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 2688.0, tl.float32))
-    outer = tl.maximum(row_amax * inv_2688, flt_min)
-    target = tl.div_rn(x_f32, outer)
-
-    blk_amax = tl.max(tl.abs(target), axis=1)
-    inv_6 = tl.div_rn(tl.full((), 1.0, tl.float32), tl.full((), 6.0, tl.float32))
-    blk_scale = _nvfp4_block_scale(blk_amax * inv_6, EXPONENT_BITS)[:, None]
-    denom = tl.where(blk_scale == 0.0, 1.0, blk_scale)
-    norm = tl.div_rn(target, denom)
-    mag = tl.abs(norm)
-
-    rounded = tl.where(mag > 0.25, 0.5, 0.0)
-    rounded = tl.where(mag >= 0.75, 1.0, rounded)
-    rounded = tl.where(mag > 1.25, 1.5, rounded)
-    rounded = tl.where(mag >= 1.75, 2.0, rounded)
-    rounded = tl.where(mag > 2.5, 3.0, rounded)
-    rounded = tl.where(mag >= 3.5, 4.0, rounded)
-    rounded = tl.where(mag > 5.0, 6.0, rounded)
-
-    signed = libdevice.copysign(rounded, norm)
-    signed = tl.where(norm == 0.0, norm, signed)
-    return ((signed * blk_scale) * outer).to(tl.bfloat16)
-
-
-@triton.jit
 def _swiglu_nvfp4_kernel(
     gate_ptr,
     up_ptr,
@@ -224,6 +212,7 @@ def _swiglu_nvfp4_kernel(
     NUM_BLOCKS: tl.constexpr,
     FLT_MIN: tl.constexpr,
     EXPONENT_BITS: tl.constexpr,
+    FOUR_OVER_SIX: tl.constexpr,
     EMIT_ACT: tl.constexpr,
 ):
     """Fused SwiGLU (silu(gate) * up) + bit-exact NVFP4 quantization in one pass."""
@@ -243,7 +232,7 @@ def _swiglu_nvfp4_kernel(
         tl.store(act_out_ptr + row * stride_am + col_offs, act_bf16, mask=mask)
 
     # Quantize the exact BF16 activation in-register (zero extra HBM read)
-    q_bf16 = _nvfp4_quant_tile(act_bf16.to(tl.float32), FLT_MIN, EXPONENT_BITS)
+    q_bf16 = _nvfp4_quant_tile(act_bf16.to(tl.float32), FLT_MIN, EXPONENT_BITS, FOUR_OVER_SIX)
     tl.store(q_out_ptr + row * stride_qm + col_offs, q_bf16, mask=mask)
 
 
@@ -261,6 +250,7 @@ def _rmsnorm_nvfp4_kernel(
     NUM_BLOCKS: tl.constexpr,
     FLT_MIN: tl.constexpr,
     EXPONENT_BITS: tl.constexpr,
+    FOUR_OVER_SIX: tl.constexpr,
 ):
     """Fused Qwen3 RMSNorm + bit-exact NVFP4 quantization in one pass."""
     row = tl.program_id(0)
@@ -279,11 +269,11 @@ def _rmsnorm_nvfp4_kernel(
     tl.store(y_out_ptr + row * stride_ym + col_offs, y_bf16, mask=mask)
 
     # Quantize the exact BF16 normalized output in-register (zero extra HBM read)
-    q_bf16 = _nvfp4_quant_tile(y_bf16.to(tl.float32), FLT_MIN, EXPONENT_BITS)
+    q_bf16 = _nvfp4_quant_tile(y_bf16.to(tl.float32), FLT_MIN, EXPONENT_BITS, FOUR_OVER_SIX)
     tl.store(q_out_ptr + row * stride_qm + col_offs, q_bf16, mask=mask)
 
 
-def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor, *, emit_act: bool = True):
+def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor, *, emit_act: bool = True, four_over_six: bool = False):
     """Quantize the rounded BF16 SwiGLU result, optionally returning its raw value."""
     orig_shape = gate.shape
     g = _token_rows(gate)
@@ -300,13 +290,13 @@ def swiglu_nvfp4_triton(gate: torch.Tensor, up: torch.Tensor, *, emit_act: bool 
             g, u, act_out if emit_act else q_out, q_out, K,
             g.stride(0), u.stride(0), K, K,
             NUM_BLOCKS=num_blocks, FLT_MIN=_FLT_MIN, EXPONENT_BITS=_SCALE_EXPONENT_BITS,
-            EMIT_ACT=emit_act, num_warps=4 if num_blocks <= 64 else 8,
+            FOUR_OVER_SIX=four_over_six, EMIT_ACT=emit_act, num_warps=4 if num_blocks <= 64 else 8,
         )
     q_out = q_out.reshape(orig_shape)
     return (act_out.reshape(orig_shape), q_out) if emit_act else q_out
 
 
-def rmsnorm_nvfp4_triton(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+def rmsnorm_nvfp4_triton(x: torch.Tensor, weight: torch.Tensor, eps: float, four_over_six: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
     """Fused RMSNorm + NVFP4 quantization returning (y_bf16, q_y_bf16)."""
     orig_shape = x.shape
     x_2d = _token_rows(x)
@@ -323,37 +313,37 @@ def rmsnorm_nvfp4_triton(x: torch.Tensor, weight: torch.Tensor, eps: float) -> t
         x_2d, w, y_out, q_out, K, float(eps),
         x_2d.stride(0), y_out.stride(0), q_out.stride(0),
         NUM_BLOCKS=num_blocks, FLT_MIN=_FLT_MIN,
-        EXPONENT_BITS=_SCALE_EXPONENT_BITS,
+        EXPONENT_BITS=_SCALE_EXPONENT_BITS, FOUR_OVER_SIX=four_over_six,
         num_warps=4 if num_blocks <= 64 else 8,
     )
     return y_out.reshape(orig_shape), q_out.reshape(orig_shape)
 
 
 @torch.library.custom_op("chess_precision::swiglu_nvfp4_triton", mutates_args=(), device_types="cuda")
-def swiglu_nvfp4_triton_op(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    return swiglu_nvfp4_triton(gate, up)
+def swiglu_nvfp4_triton_op(gate: torch.Tensor, up: torch.Tensor, four_over_six: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+    return swiglu_nvfp4_triton(gate, up, four_over_six=four_over_six)
 
 
 @swiglu_nvfp4_triton_op.register_fake
-def _swiglu_nvfp4_triton_fake(gate: torch.Tensor, up: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def _swiglu_nvfp4_triton_fake(gate: torch.Tensor, up: torch.Tensor, four_over_six: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
     return gate.new_empty(gate.shape, dtype=torch.bfloat16), gate.new_empty(gate.shape, dtype=torch.bfloat16)
 
 
 @torch.library.custom_op("chess_precision::swiglu_nvfp4_quantized", mutates_args=(), device_types="cuda")
-def swiglu_nvfp4_quantized_op(gate: torch.Tensor, up: torch.Tensor) -> torch.Tensor:
-    return swiglu_nvfp4_triton(gate, up, emit_act=False)
+def swiglu_nvfp4_quantized_op(gate: torch.Tensor, up: torch.Tensor, four_over_six: bool = False) -> torch.Tensor:
+    return swiglu_nvfp4_triton(gate, up, emit_act=False, four_over_six=four_over_six)
 
 
 @swiglu_nvfp4_quantized_op.register_fake
-def _swiglu_nvfp4_quantized_fake(gate: torch.Tensor, up: torch.Tensor) -> torch.Tensor:
+def _swiglu_nvfp4_quantized_fake(gate: torch.Tensor, up: torch.Tensor, four_over_six: bool = False) -> torch.Tensor:
     return gate.new_empty(gate.shape, dtype=torch.bfloat16)
 
 
 @torch.library.custom_op("chess_precision::rmsnorm_nvfp4_triton", mutates_args=(), device_types="cuda")
-def rmsnorm_nvfp4_triton_op(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
-    return rmsnorm_nvfp4_triton(x, weight, eps)
+def rmsnorm_nvfp4_triton_op(x: torch.Tensor, weight: torch.Tensor, eps: float, four_over_six: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+    return rmsnorm_nvfp4_triton(x, weight, eps, four_over_six=four_over_six)
 
 
 @rmsnorm_nvfp4_triton_op.register_fake
-def _rmsnorm_nvfp4_triton_fake(x: torch.Tensor, weight: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+def _rmsnorm_nvfp4_triton_fake(x: torch.Tensor, weight: torch.Tensor, eps: float, four_over_six: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
     return x.new_empty(x.shape, dtype=torch.bfloat16), x.new_empty(x.shape, dtype=torch.bfloat16)

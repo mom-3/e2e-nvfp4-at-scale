@@ -6,7 +6,7 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from llm_tokens.chess.rl_identity import (
-    CLEAN_CONFIG_SHA256 as CONFIG_SHA, CLEAN_MODEL_SHA256 as MODEL_SHA, EXPECTED, input_sha256,
+    BASE, CLEAN_CONFIG_SHA256 as CONFIG_SHA, CLEAN_MODEL_SHA256 as MODEL_SHA, EXPECTED, TM_EXPECTED, input_sha256,
 )
 
 
@@ -65,8 +65,9 @@ def verify_config(arm, cfg, sft):
         model.get("attn_key_extent") or 0,
         rollout.get("collect_full_log_probs", False),
     )
-    if got != EXPECTED[arm]:
-        raise ValueError(f"{arm}: expected {EXPECTED[arm]}, got {got}")
+    expected = BASE if arm in TM_EXPECTED else EXPECTED[arm]
+    if got != expected:
+        raise ValueError(f"{arm}: expected {expected}, got {got}")
     ref = cfg.actor_rollout_ref.ref
     assert ref.get("attn_backend", "native") == "native" and not ref.get("attn_key_extent")
     assert ref.get("attn_compute_dtype", "native") == "native"

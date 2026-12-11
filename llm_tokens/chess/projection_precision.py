@@ -70,7 +70,27 @@ def safe_scale(amax, maximum):
     return _divide(amax, maximum).clamp_min(torch.finfo(torch.float32).tiny)
 
 
+def _decode_nvfp4(target, block_scale, outer):
+    denominator = torch.where(block_scale == 0, 1.0, block_scale)
+    norm = _divide(target, denominator)
+    magnitude = norm.abs()
+    # Boundaries between neighbors of the finite E2M1 codebook. Even code indices own ties.
+    rounded = torch.where(magnitude > 0.25, 0.5, 0.0)
+    for boundary, upper, include_tie in (
+        (0.75, 1.0, True), (1.25, 1.5, False), (1.75, 2.0, True),
+        (2.5, 3.0, False), (3.5, 4.0, True), (5.0, 6.0, False),
+    ):
+        take_upper = magnitude >= boundary if include_tie else magnitude > boundary
+        rounded = torch.where(take_upper, upper, rounded)
+    return (restore_sign(rounded, norm) * block_scale) * outer
+
+
 def quantize_eager(value, mode, *, weight):
+    four_over_six = mode == "nvfp4_act_4over6"
+    if four_over_six:
+        if weight:
+            raise ValueError("Four Over Six applies only to activations")
+        mode = "nvfp4"
     if mode == "nvfp4_w4a16":
         mode = "nvfp4" if weight else "bf16"
     if mode == "bf16":
@@ -106,19 +126,17 @@ def quantize_eager(value, mode, *, weight):
     amax = blocks.abs().amax(reduce_dims, keepdim=True)
     outer = safe_scale(amax, 448 * 6)
     target = _divide(blocks, outer)
-    block_scale = e4mx(_divide(target.abs().amax(-1, keepdim=True), 6), 3)
-    denominator = torch.where(block_scale == 0, 1.0, block_scale)
-    norm = _divide(target, denominator)
-    magnitude = norm.abs()
-    # Boundaries between neighbors of the finite E2M1 codebook. Even code indices own ties.
-    rounded = torch.where(magnitude > 0.25, 0.5, 0.0)
-    for boundary, upper, include_tie in (
-        (0.75, 1.0, True), (1.25, 1.5, False), (1.75, 2.0, True),
-        (2.5, 3.0, False), (3.5, 4.0, True), (5.0, 6.0, False),
-    ):
-        take_upper = magnitude >= boundary if include_tie else magnitude > boundary
-        rounded = torch.where(take_upper, upper, rounded)
-    decoded = (restore_sign(rounded, norm) * block_scale) * outer
+    block_max = target.abs().amax(-1, keepdim=True)
+    scale6 = e4mx(_divide(block_max, 6), 3)
+    decoded = _decode_nvfp4(target, scale6, outer)
+    if four_over_six:
+        scale4 = e4mx(_divide(block_max, 4), 3)
+        candidate = _decode_nvfp4(target, scale4, outer)
+        # Each scale is already rounded and saturated to the physical E4M3 grid.
+        # Minimize block MAE, keeping the original 6-grid on exact ties.
+        err4 = (blocks - candidate).abs().sum(-1, dtype=torch.float64, keepdim=True)
+        err6 = (blocks - decoded).abs().sum(-1, dtype=torch.float64, keepdim=True)
+        decoded = torch.where(err4 < err6, candidate, decoded)
     return decoded.flatten(-2).to(torch.bfloat16)
 
 
@@ -154,13 +172,15 @@ def quantize(value, mode, *, weight):
     if mode == "nvfp4_w4a16":
         mode = "nvfp4" if weight else "bf16"
     if (
-        not weight and value.is_cuda and mode in ("nvfp4", "e4m3")
+        not weight and value.is_cuda and mode in ("nvfp4", "nvfp4_act_4over6", "e4m3")
         and (mode == "e4m3" or value.shape[-1] <= 4096)
     ):
         try:
             from llm_tokens.chess.triton_quant import quantize_activation_triton_op
             return quantize_activation_triton_op(value.detach(), mode)
         except Exception as error:
+            if mode == "nvfp4_act_4over6":
+                raise
             if not torch.compiler.is_compiling():
                 logger.warning("Triton activation quantizer failed for %s; falling back: %s", mode, error)
     key = (mode, weight)
@@ -236,10 +256,9 @@ def quantize_backward_operand(value, backward_mode, *, is_grad):
 
 class Projection(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, activation, weight, q_act, q_weight, weight_bf16, backward_mode="fp32"):
+    def forward(ctx, activation, weight, q_act, q_weight, weight_bf16, backward_mode, decoded_backward):
         ctx.backward_mode = backward_mode
-        act_bf16 = activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
-        ctx.save_for_backward(act_bf16, weight_bf16)
+        ctx.save_for_backward(q_act if decoded_backward else activation.to(torch.bfloat16), weight_bf16)
         return F.linear(q_act, q_weight)
 
     @staticmethod
@@ -269,33 +288,32 @@ class Projection(torch.autograd.Function):
             raise ValueError(bmode)
         if grad_activation.dtype != grad.dtype:
             grad_activation = grad_activation.to(grad.dtype)
-        return grad_activation, grad_weight, None, None, None, None
+        return grad_activation, grad_weight, None, None, None, None, None
 
 
 class _QKVSlice(torch.autograd.Function):
     """Attach the original per-projection surrogate backward to a packed forward slice."""
 
     @staticmethod
-    def forward(ctx, activation, weight, result, weight_bf16, backward_mode):
+    def forward(ctx, activation, weight, result, backward_act, weight_bf16, backward_mode):
         ctx.backward_mode = backward_mode
-        ctx.save_for_backward(activation.to(torch.bfloat16), weight_bf16)
+        ctx.save_for_backward(backward_act.to(torch.bfloat16), weight_bf16)
         return result
 
     @staticmethod
     def backward(ctx, grad):
         dx, dw, *_ = Projection.backward(ctx, grad)
-        return dx, dw, None, None, None
+        return dx, dw, None, None, None, None
 
 
 class FusedMultiProjection(torch.autograd.Function):
     """Fused QKV or Gate+Up projection using a single GEMM with per-projection weight scales."""
 
     @staticmethod
-    def forward(ctx, activation, q_act, q_weight_cat, weight_bf16_cat, split_sizes, backward_mode, *weights):
+    def forward(ctx, activation, q_act, q_weight_cat, weight_bf16_cat, split_sizes, backward_mode, decoded_backward, *weights):
         ctx.backward_mode = backward_mode
         ctx.split_sizes = split_sizes
-        act_bf16 = activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
-        ctx.save_for_backward(act_bf16, weight_bf16_cat)
+        ctx.save_for_backward(q_act if decoded_backward else activation.to(torch.bfloat16), weight_bf16_cat)
         out_cat = F.linear(q_act, q_weight_cat)
         return out_cat.split(split_sizes, dim=-1)
 
@@ -330,16 +348,16 @@ class FusedMultiProjection(torch.autograd.Function):
         if grad_activation.dtype != grad_dtype:
             grad_activation = grad_activation.to(grad_dtype)
         grad_weights = grad_weight_cat.split(split_sizes, dim=0)
-        return (grad_activation, None, None, None, None, None, *grad_weights)
+        return (grad_activation, None, None, None, None, None, None, *grad_weights)
 
 
 class FusedSwiGLUNVFP4(torch.autograd.Function):
     """Fused SwiGLU + NVFP4 quantization forward with exact BF16/FP32 SwiGLU backward."""
 
     @staticmethod
-    def forward(ctx, gate, up):
+    def forward(ctx, gate, up, four_over_six):
         from llm_tokens.chess.triton_quant import swiglu_nvfp4_triton_op
-        act_bf16, q_act = swiglu_nvfp4_triton_op(gate.detach(), up.detach())
+        act_bf16, q_act = swiglu_nvfp4_triton_op(gate.detach(), up.detach(), four_over_six)
         ctx.save_for_backward(gate, up)
         ctx.mark_non_differentiable(q_act)
         return act_bf16, q_act
@@ -354,16 +372,16 @@ class FusedSwiGLUNVFP4(torch.autograd.Function):
         silu_g = g * s
         grad_up = (ga * silu_g).to(up.dtype)
         grad_gate = (ga * u * s * (1.0 + g * (1.0 - s))).to(gate.dtype)
-        return grad_gate, grad_up
+        return grad_gate, grad_up, None
 
 
 class FusedRMSNormNVFP4(torch.autograd.Function):
     """Fused Qwen3RMSNorm + NVFP4 quantization forward with exact RMSNorm backward."""
 
     @staticmethod
-    def forward(ctx, x, weight, eps):
+    def forward(ctx, x, weight, eps, four_over_six):
         from llm_tokens.chess.triton_quant import rmsnorm_nvfp4_triton_op
-        y_bf16, q_y = rmsnorm_nvfp4_triton_op(x.detach(), weight.detach(), float(eps))
+        y_bf16, q_y = rmsnorm_nvfp4_triton_op(x.detach(), weight.detach(), float(eps), four_over_six)
         ctx.eps = float(eps)
         ctx.save_for_backward(x, weight)
         ctx.mark_non_differentiable(q_y)
@@ -380,33 +398,59 @@ class FusedRMSNormNVFP4(torch.autograd.Function):
         grad_w = (gy_f * x_norm).sum(dim=tuple(range(x_f.ndim - 1))).to(weight.dtype)
         gy_w = gy_f * w_f
         grad_x = (inv_rms * (gy_w - x_norm * (gy_w * x_norm).mean(-1, keepdim=True))).to(x.dtype)
-        return grad_x, grad_w, None
+        return grad_x, grad_w, None, None
 
 
-def install(model, mode, backward_mode="fp32"):
-    if mode not in MODES:
-        raise ValueError(mode)
-    if backward_mode not in BACKWARD_MODES:
-        raise ValueError(backward_mode)
+class _FP32AttentionOutput(torch.autograd.Function):
+    """Keep the BF16 O-projection operands and retain its FP32 accumulator."""
+
+    @staticmethod
+    def forward(ctx, activation, weight, weight_bf16):
+        x = activation.to(torch.bfloat16)
+        ctx.save_for_backward(x, weight_bf16)
+        ctx.backward_mode = "bf16"
+        if x.is_cuda:
+            out = torch.mm(x.reshape(-1, x.size(-1)), weight_bf16.T, out_dtype=torch.float32)
+            return out.reshape(*x.shape[:-1], weight_bf16.size(0))
+        # PyTorch's BF16-input, FP32-output mm overload is CUDA-only.
+        return F.linear(x.float(), weight_bf16.float())
+
+    @staticmethod
+    def backward(ctx, grad):
+        dx, dw, *_ = Projection.backward(ctx, grad)
+        return dx, dw, None
+
+
+def _head_forward(module, activation):
+    return F.linear(activation.float(), module.weight)
+
+
+def _bf16_output(module, args, output):
+    return output.to(torch.bfloat16)
+
+
+def _install_precision_modules(named_modules, mode, backward_mode, *, decoded_backward,
+                               act_four_over_six, paired_rope, fp32_output_projs):
     quantized_only_swiglu = os.environ.get("CHESS_BITEXACT_SWIGLU") == "1"
-    paired_rope = mode == "nvfp4" and os.environ.get("CHESS_BITEXACT_ROPE") == "1"
 
     # Deduplicate activation quantization across sibling projections that share
     # the exact same input tensor (q/k/v and gate/up): 7 -> 4 quantizes/layer
     # for both training and inference.
     act_cache = [None, None, None]  # [tensor_ref, key, quantized_tensor]
 
+    activation_mode = "nvfp4_act_4over6" if act_four_over_six and mode == "nvfp4" else mode
+
     def quantize_act_cached(activation):
         if mode in ("bf16", "nvfp4_w4a16"):
             return activation if activation.dtype == torch.bfloat16 else activation.to(torch.bfloat16)
         if torch.compiler.is_compiling() or activation.is_inference():
             with torch.no_grad():
-                return quantize(activation.detach(), mode, weight=False)
+                return quantize(activation.detach(), activation_mode, weight=False)
         key = (activation.data_ptr(), activation._version, activation.shape, activation.stride(), activation.dtype)
         if act_cache[0] is activation and act_cache[1] == key:
             return act_cache[2]
         with torch.no_grad():
-            q_act = quantize(activation.detach(), mode, weight=False)
+            q_act = quantize(activation.detach(), activation_mode, weight=False)
         act_cache[0] = activation
         act_cache[1] = key
         act_cache[2] = q_act
@@ -427,7 +471,7 @@ def install(model, mode, backward_mode="fp32"):
         with torch.inference_mode(False), torch.no_grad():
             if not current:
                 q_w = quantize(weight.detach(), mode, weight=True)
-                cached = (weight, key, q_w, q_w if mode == "bf16" else None)
+                cached = (weight, key, q_w, q_w if decoded_backward or mode == "bf16" else None)
             if needs_surrogate and cached[3] is None:
                 cached = (*cached[:3], weight.detach().to(torch.bfloat16))
         if cacheable:
@@ -459,7 +503,7 @@ def install(model, mode, backward_mode="fp32"):
             q_ws = [get_quantized_weight(p, w)[0] for p, w in zip(projs, weights)]
             with torch.inference_mode(False):
                 packed = torch.cat(q_ws, dim=0)
-            cached = (weights, key, packed, packed if mode == "bf16" else None)
+            cached = (weights, key, packed, packed if decoded_backward or mode == "bf16" else None)
         # QKV keeps the original, separate per-projection backward operands.
         if needs_surrogate and cached[3] is None:
             operands = [get_quantized_weight(p, w)[1] for p, w in zip(projs, weights)]
@@ -473,7 +517,7 @@ def install(model, mode, backward_mode="fp32"):
         q_w_cat, w_bf16_cat, split_sizes, weights = get_fused_weights(owner, projs, cache_attr)
         if torch.is_grad_enabled():
             return FusedMultiProjection.apply(
-                activation, q_act, q_w_cat, w_bf16_cat, split_sizes, backward_mode, *weights
+                activation, q_act, q_w_cat, w_bf16_cat, split_sizes, backward_mode, decoded_backward, *weights
             )
         return F.linear(q_act, q_w_cat).split(split_sizes, dim=-1)
 
@@ -481,17 +525,15 @@ def install(model, mode, backward_mode="fp32"):
         weight = module.weight
         q_weight, weight_bf16 = get_quantized_weight(module, weight)
         if torch.is_grad_enabled():
-            return Projection.apply(activation, weight, q_act, q_weight, weight_bf16, backward_mode)
+            return Projection.apply(activation, weight, q_act, q_weight, weight_bf16, backward_mode, decoded_backward)
         return F.linear(q_act, q_weight)
 
     def forward(module, activation):
         return linear_with_quantized_input(module, activation, quantize_act_cached(activation))
 
-    def head(module, activation):
-        return F.linear(activation.float(), module.weight)
-
-    def bf16_output(module, args, output):
-        return output.to(torch.bfloat16)
+    def fp32_output_forward(module, activation):
+        q_weight, _ = get_quantized_weight(module, module.weight)
+        return _FP32AttentionOutput.apply(activation, module.weight, q_weight)
 
     def make_fused_rmsnorm_forward(orig_forward):
         def rmsnorm_forward(module, hidden_states):
@@ -500,7 +542,7 @@ def install(model, mode, backward_mode="fp32"):
                 and hidden_states.shape[-1] <= 4096 and hidden_states.shape[-1] % 16 == 0
                 and (not torch.compiler.is_compiling() or not torch.is_grad_enabled())
             ):
-                y_bf16, q_y = FusedRMSNormNVFP4.apply(hidden_states, module.weight, module.variance_epsilon)
+                y_bf16, q_y = FusedRMSNormNVFP4.apply(hidden_states, module.weight, module.variance_epsilon, act_four_over_six)
                 cache_q_act(y_bf16, q_y)
                 return y_bf16
             return orig_forward(hidden_states)
@@ -517,10 +559,10 @@ def install(model, mode, backward_mode="fp32"):
             has_hooks = module.down_proj._forward_hooks or module.down_proj._forward_pre_hooks
             if quantized_only_swiglu and not torch.is_grad_enabled() and not has_hooks:
                 from llm_tokens.chess.triton_quant import swiglu_nvfp4_quantized_op
-                q_act = swiglu_nvfp4_quantized_op(gate, up)
+                q_act = swiglu_nvfp4_quantized_op(gate, up, act_four_over_six)
                 q_weight, _ = get_quantized_weight(module.down_proj, module.down_proj.weight)
                 return F.linear(q_act, q_weight)
-            act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up)
+            act_bf16, q_act = FusedSwiGLUNVFP4.apply(gate, up, act_four_over_six)
             if has_hooks:
                 cache_q_act(act_bf16, q_act)
                 return module.down_proj(act_bf16)
@@ -560,7 +602,8 @@ def install(model, mode, backward_mode="fp32"):
                 projected = F.linear(q_act, packed).split(sizes, dim=-1)
             if torch.is_grad_enabled():
                 projected = tuple(
-                    _QKVSlice.apply(hidden_states, p.weight, value, get_quantized_weight(p, p.weight)[1], backward_mode)
+                    _QKVSlice.apply(hidden_states, p.weight, value, q_act if decoded_backward else hidden_states,
+                                    get_quantized_weight(p, p.weight)[1], backward_mode)
                     for p, value in zip(projs, projected)
                 )
             q, k, v = projected
@@ -596,30 +639,27 @@ def install(model, mode, backward_mode="fp32"):
     count = 0
     leaves = []
     groups = []
-    for name, module in model.named_modules():
+    for name, module in named_modules:
         leaf = name.split(".")[-1]
         if leaf in ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"):
             if not isinstance(module, torch.nn.Linear) or module.bias is not None:
                 raise TypeError(name)
-            module.forward = MethodType(forward, module)
+            fp32_output = module in fp32_output_projs
+            module.forward = MethodType(fp32_output_forward if fp32_output else forward, module)
+            module._chess_projection_mode = mode
+            module._chess_projection_fp32_output = fp32_output
             count += 1
             leaves.append(module)
         if isinstance(module, Qwen3RMSNorm):
             if mode == "nvfp4" and leaf in ("input_layernorm", "post_attention_layernorm"):
                 module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
-            module.register_forward_hook(bf16_output)
+            module.register_forward_hook(_bf16_output)
         if isinstance(module, Qwen3MLP):
             module.forward = MethodType(mlp_forward, module)
             groups.append((module, (module.gate_proj, module.up_proj), "_fused_gate_up_weight"))
         if isinstance(module, Qwen3Attention) and transformers.__version__ == "4.51.3":
             install_fused_qkv(module)
             groups.append((module, (module.q_proj, module.k_proj, module.v_proj), "_fused_qkv_weight"))
-    if count != 7 * model.config.num_hidden_layers:
-        raise ValueError(f"Unexpected number of wrapped projections: {count}")
-    model.get_input_embeddings().register_forward_hook(bf16_output)
-    model.get_output_embeddings().forward = MethodType(head, model.get_output_embeddings())
-    model._projection_precision_mode = mode
-    model._projection_backward_precision = backward_mode
     packed_projs = {proj for _, projs, _ in groups for proj in projs}
     separate_projs = [proj for proj in leaves if proj not in packed_projs]
 
@@ -634,7 +674,64 @@ def install(model, mode, backward_mode="fp32"):
                 for proj, view in zip(projs, getattr(owner, attr + "_buf").split(sizes)):
                     proj._q_weight_buf = view
 
-    model._refresh_projection_buffers = refresh
+    return count, refresh
+
+
+def install(model, mode, backward_mode="fp32", *, decoded_backward=False, act_four_over_six=False, tm_layout=False):
+    from types import MethodType
+
+    if mode not in MODES or backward_mode not in BACKWARD_MODES:
+        raise ValueError(f"Unknown projection precision {mode}/{backward_mode}")
+    if (decoded_backward or act_four_over_six or tm_layout) and mode != "nvfp4":
+        raise ValueError("The TM ablations require an NVFP4 base")
+    if (decoded_backward or tm_layout) and backward_mode != "bf16":
+        raise ValueError("Decoded backward and the TM layout require BF16 backward")
+
+    named_modules = list(model.named_modules())
+    by_mode = {mode: named_modules}
+    fp32_output_projs = set()
+    if tm_layout:
+        layers = model.model.layers
+        if model.config.model_type != "qwen3" or len(layers) != 12 or model.config.num_hidden_layers != 12:
+            raise ValueError("The TM layout requires the 12-block Qwen3 chess model")
+        # Fused layernorm and SwiGLU must use the same quantizer as their consumers.
+        nvfp4_modules = set()
+        for layer in layers[:10]:
+            nvfp4_modules.update(layer.mlp.modules())
+            nvfp4_modules.add(layer.post_attention_layernorm)
+        by_mode = {"nvfp4": [], "bf16": []}
+        for name, module in named_modules:
+            by_mode["nvfp4" if module in nvfp4_modules else "bf16"].append((name, module))
+        fp32_output_projs = {layer.self_attn.o_proj for layer in layers}
+
+    paired_rope = mode == "nvfp4" and os.environ.get("CHESS_BITEXACT_ROPE") == "1"
+    count = 0
+    refreshers = []
+    for site_mode, group in by_mode.items():
+        installed, refresh = _install_precision_modules(
+            group, site_mode, backward_mode, decoded_backward=decoded_backward and site_mode == "nvfp4",
+            act_four_over_six=act_four_over_six and site_mode == "nvfp4",
+            paired_rope=paired_rope, fp32_output_projs=fp32_output_projs,
+        )
+        count += installed
+        refreshers.append(refresh)
+
+    if count != 7 * model.config.num_hidden_layers:
+        raise ValueError(f"Unexpected number of wrapped projections: {count}")
+    model.get_input_embeddings().register_forward_hook(_bf16_output)
+    head = model.get_output_embeddings()
+    head.forward = MethodType(_head_forward, head)
+    model._projection_precision_mode = mode
+    model._projection_backward_precision = backward_mode
+    model._projection_decoded_backward = decoded_backward
+    model._projection_act_four_over_six = act_four_over_six
+    model._projection_tm_layout = tm_layout
+
+    def refresh_all():
+        for refresh in refreshers:
+            refresh()
+
+    model._refresh_projection_buffers = refresh_all
 
 
 def _refresh_buffer(module, name, source):
@@ -673,9 +770,11 @@ def configure_xla():
     backends.set_mat_mul_precision("highest")
 
 
-def prepare_training_model(model, mode, optimizer_name, backward_mode="fp32"):
+def prepare_training_model(model, mode, optimizer_name, backward_mode="fp32", *,
+                           decoded_backward=False, act_four_over_six=False, tm_layout=False):
     if optimizer_name.lower() != "adamw":
         raise ValueError("The forward precision study requires AdamW")
     model.float()
     torch.set_float32_matmul_precision("highest")
-    install(model, mode, backward_mode=backward_mode)
+    install(model, mode, backward_mode=backward_mode, decoded_backward=decoded_backward,
+            act_four_over_six=act_four_over_six, tm_layout=tm_layout)
