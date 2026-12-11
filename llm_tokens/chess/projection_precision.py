@@ -677,32 +677,44 @@ def _install_precision_modules(named_modules, mode, backward_mode, *, decoded_ba
     return count, refresh
 
 
-def install(model, mode, backward_mode="fp32", *, decoded_backward=False, act_four_over_six=False, tm_layout=False):
+def install(model, mode, backward_mode="fp32", *, decoded_backward=False, act_four_over_six=False, tm_layout=False,
+            attn_bf16=False, last2_bf16=False):
     from types import MethodType
 
     if mode not in MODES or backward_mode not in BACKWARD_MODES:
         raise ValueError(f"Unknown projection precision {mode}/{backward_mode}")
-    if (decoded_backward or act_four_over_six or tm_layout) and mode != "nvfp4":
+    layout_flags = (tm_layout, attn_bf16, last2_bf16)
+    if sum(bool(f) for f in layout_flags) > 1:
+        raise ValueError("tm_layout, attn_bf16, and last2_bf16 are mutually exclusive")
+    if (decoded_backward or act_four_over_six or any(layout_flags)) and mode != "nvfp4":
         raise ValueError("The TM ablations require an NVFP4 base")
-    if (decoded_backward or tm_layout) and backward_mode != "bf16":
-        raise ValueError("Decoded backward and the TM layout require BF16 backward")
+    if (decoded_backward or any(layout_flags)) and backward_mode != "bf16":
+        raise ValueError("Decoded backward and the TM layouts require BF16 backward")
 
     named_modules = list(model.named_modules())
     by_mode = {mode: named_modules}
     fp32_output_projs = set()
-    if tm_layout:
+    if any(layout_flags):
         layers = model.model.layers
         if model.config.model_type != "qwen3" or len(layers) != 12 or model.config.num_hidden_layers != 12:
-            raise ValueError("The TM layout requires the 12-block Qwen3 chess model")
+            raise ValueError("The TM layouts require the 12-block Qwen3 chess model")
         # Fused layernorm and SwiGLU must use the same quantizer as their consumers.
         nvfp4_modules = set()
-        for layer in layers[:10]:
-            nvfp4_modules.update(layer.mlp.modules())
-            nvfp4_modules.add(layer.post_attention_layernorm)
+        if tm_layout:
+            for layer in layers[:10]:
+                nvfp4_modules.update(layer.mlp.modules())
+                nvfp4_modules.add(layer.post_attention_layernorm)
+            fp32_output_projs = {layer.self_attn.o_proj for layer in layers}
+        elif attn_bf16:
+            for layer in layers:
+                nvfp4_modules.update(layer.mlp.modules())
+                nvfp4_modules.add(layer.post_attention_layernorm)
+        elif last2_bf16:
+            for layer in layers[:10]:
+                nvfp4_modules.update(layer.modules())
         by_mode = {"nvfp4": [], "bf16": []}
         for name, module in named_modules:
             by_mode["nvfp4" if module in nvfp4_modules else "bf16"].append((name, module))
-        fp32_output_projs = {layer.self_attn.o_proj for layer in layers}
 
     paired_rope = mode == "nvfp4" and os.environ.get("CHESS_BITEXACT_ROPE") == "1"
     count = 0
@@ -726,6 +738,8 @@ def install(model, mode, backward_mode="fp32", *, decoded_backward=False, act_fo
     model._projection_decoded_backward = decoded_backward
     model._projection_act_four_over_six = act_four_over_six
     model._projection_tm_layout = tm_layout
+    model._projection_attn_bf16 = attn_bf16
+    model._projection_last2_bf16 = last2_bf16
 
     def refresh_all():
         for refresh in refreshers:
@@ -771,10 +785,12 @@ def configure_xla():
 
 
 def prepare_training_model(model, mode, optimizer_name, backward_mode="fp32", *,
-                           decoded_backward=False, act_four_over_six=False, tm_layout=False):
+                           decoded_backward=False, act_four_over_six=False, tm_layout=False,
+                           attn_bf16=False, last2_bf16=False):
     if optimizer_name.lower() != "adamw":
         raise ValueError("The forward precision study requires AdamW")
     model.float()
     torch.set_float32_matmul_precision("highest")
     install(model, mode, backward_mode=backward_mode, decoded_backward=decoded_backward,
-            act_four_over_six=act_four_over_six, tm_layout=tm_layout)
+            act_four_over_six=act_four_over_six, tm_layout=tm_layout,
+            attn_bf16=attn_bf16, last2_bf16=last2_bf16)

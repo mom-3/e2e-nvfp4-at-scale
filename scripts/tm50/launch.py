@@ -170,7 +170,8 @@ def verify_completion(arm, commit, receipt):
         raise ValueError(f"{arm} terminal policy or eval budget mismatch")
     required = dict(arm=arm, lag=0, precision="nvfp4", rollout_precision="nvfp4", loss_mode="vanilla",
                     backward_precision="bf16", rope_theta=1000000, decoded_backward=arm in ("T01", "T04"),
-                    act_four_over_six=arm in ("T02", "T04"), tm_layout=arm in ("T03", "T04"))
+                    act_four_over_six=arm in ("T02", "T04"), tm_layout=arm in ("T03", "T04"),
+                    attn_bf16=arm == "B01", last2_bf16=arm == "B02")
     if not all(identity.get(key) == value for key, value in required.items()):
         raise ValueError(f"{arm} terminal treatment mismatch")
 
@@ -216,12 +217,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("watch", "status"))
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--arms", nargs="+", choices=tuple(ARMS), default=None)
     args = parser.parse_args()
+    selected = tuple(args.arms) if args.arms else tuple(ARMS)
     commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}").decode().strip()
-    with ThreadPoolExecutor(max_workers=len(ARMS)) as pool:
+    with ThreadPoolExecutor(max_workers=len(selected)) as pool:
         if args.command == "status":
             machines = fleet(commit)
-            rows = pool.map(lambda arm: status(arm, commit, machines.get(arm)), ARMS)
+            rows = pool.map(lambda arm: status(arm, commit, machines.get(arm)), selected)
             print(json.dumps(list(rows), indent=2))
             return
         state_path = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / LABEL
@@ -229,7 +232,7 @@ def main():
         with (state_path / "watch.lock").open("a") as lock, tempfile.TemporaryDirectory() as tmp:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             startup, digest = publish(commit, Path(tmp))
-            pending = set(ARMS)
+            pending = set(selected)
             cycle = 0
             while pending:
                 machines = fleet(commit)

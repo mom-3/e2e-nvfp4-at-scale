@@ -7,6 +7,8 @@ ARMS = {
     "T02": "n4-act-4over6",
     "T03": "n4-tm-blocks",
     "T04": "n4-tm-full",
+    "B01": "n4-attn-bf16",
+    "B02": "n4-last2-bf16",
 }
 
 
@@ -27,6 +29,10 @@ def overrides(arm):
         flags.append(model + "act_four_over_six=true")
     if arm in ("T03", "T04"):
         flags.append(model + "tm_layout=true")
+    if arm == "B01":
+        flags.append(model + "attn_bf16=true")
+    if arm == "B02":
+        flags.append(model + "last2_bf16=true")
     return flags
 
 

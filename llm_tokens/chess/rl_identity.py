@@ -24,7 +24,7 @@ EXPECTED = {
     "A13": ("vanilla", 0.2, 0, "math", "native", 2048, False),
 }
 NATIVE_ATTENTION = {"backend": "native", "compute_dtype": "native", "key_extent": 0}
-PROJECTION_OPTIONS = ("decoded_backward", "act_four_over_six", "tm_layout")
+PROJECTION_OPTIONS = ("decoded_backward", "act_four_over_six", "tm_layout", "attn_bf16", "last2_bf16")
 TM_EXPECTED = {
     "T01": (True, False, False),
     "T02": (False, True, False),
