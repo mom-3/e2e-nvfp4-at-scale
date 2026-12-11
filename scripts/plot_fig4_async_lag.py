@@ -57,8 +57,9 @@ NVFP4_P1 = np.array([9.48, 9.28, 9.84, 9.84, 10.02, 9.37, 10.32])
 BF16_P8 = np.array([37.48, 36.40, 36.94, 35.86, 30.63, 33.15, 34.23])
 NVFP4_P8 = np.array([30.81, 29.91, 31.89, 34.59, 33.33, 36.94, 39.46])
 
-BF16_K3 = np.array([0.000073, 0.000108, 0.000170, 0.000332, 0.003332, 0.011265, 0.005540])
-NVFP4_K3 = np.array([0.01576, 0.01606, 0.01629, 0.01625, 0.01714, 0.02115, 0.01977])
+# Post-warmup (steps 65..200) mean kl_k3 from results/audit3/stage2.json (lag=0 from Stage 1)
+BF16_K3 = np.array([0.000073, 0.0001055, 0.0001670, 0.0003392, 0.0028829, 0.0033628, 0.0023376])
+NVFP4_K3 = np.array([0.01576, 0.017138, 0.017663, 0.017750, 0.018437, 0.019941, 0.020437])
 
 MIS_LAGS_IDX = np.array([0, 2])  # lag=0, lag=4
 MIS_P1 = np.array([0.11, 0.05])
@@ -162,9 +163,9 @@ def main():
     ax.plot(X_IDX, BF16_K3, color=COL["bf16"], marker="o", ms=5.5, mec="white", mew=0.6, lw=2.1, zorder=5)
 
     ax.annotate(
-        "2.5× below $p=1$\n(& below $p=2$)",
+        "Matches $p=2$\n(1.7× below $p=1$)",
         xy=(5, NVFP4_K3[5]),
-        xytext=(3.2, 0.036),
+        xytext=(2.6, 0.0255),
         fontsize=7.5,
         color=COL["nvfp4"],
         fontweight="semibold",
@@ -172,10 +173,10 @@ def main():
     )
 
     ax.set(
-        title="C. Per-token KL drift: measured vs. coupling",
+        title="C. Post-warmup KL drift (steps 65–200)",
         xlabel="Async policy lag (steps)",
-        ylabel=r"Mean per-token $\mathrm{kl}_{k3}$ (nat/tok)",
-        ylim=(-0.002, 0.060),
+        ylabel=r"Post-warmup $\mathrm{kl}_{k3}$ (nat/tok)",
+        ylim=(-0.0015, 0.040),
     )
     ax.set_xticks(X_IDX)
     ax.set_xticklabels([str(l) for l in LAGS])
@@ -207,7 +208,7 @@ def main():
     )
     note = (
         "All 14 50M Stage 2 runs (lag ∈ {0, 2, 4, 8, 16, 32, 64}, n=8 on 555 B3–B4 puzzles) plus 2 Mismatch controls (lag=0, 4); dotted lines in A–B show SFT step-0 baselines.\n"
-        "Panel C compares measured per-token kl_k3 vs. zero-free-parameter predictions from KL_q=NVFP4(0) and ΔKL_lag=BF16(L)−BF16(0); lag=64 exhibits gentler policy drift (lower clip rate)."
+        "Panel C compares post-warmup kl_k3 (steps 65–200, lag=0 from Stage 1) vs. zero-free-parameter predictions from KL_q=NVFP4(0) and ΔKL_lag=BF16(L)−BF16(0)."
     )
     fig.text(0.045, 0.012, note, ha="left", va="bottom", fontsize=7.4, color="#4a5c6a")
     fig.tight_layout(rect=(0.01, 0.085, 0.99, 0.915), w_pad=2.0)
