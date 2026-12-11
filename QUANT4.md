@@ -1,6 +1,6 @@
-# Quant4 research handoff · 11 December 2026, 20:12 UTC
+# Quant4 research handoff · 11 December 2026, 20:16 UTC
 
-Use this file for current priorities. Earlier handoffs describe historical runs. This synthesis credits work from the saved agent threads, reports, code and experiment receipts. Window names identify workstreams. Live pane contents could not be inspected.
+Use this file for current priorities. Earlier handoffs describe historical runs. This synthesis credits work from the saved agent threads, reports, code and experiment receipts. Window names identify workstreams. The previous agent panes were archived locally before consolidation.
 
 ## The decision
 
@@ -22,10 +22,10 @@ Positive values indicate sub-additive losses on this scale. Report the four scor
 
 ## Resume here
 
-1. Keep the existing controllers running. The 15 local terminal evaluations at d2b35e9 reproduce all three table metrics from tier counts. Under `gs://memorylayers/neon-chess-h100-50m/`, check these prefixes for new complete.json and full_eval.json pairs. Verify step 600, treatment, seed and artifact hashes where present before adding results.
-   - `20261210/ablation-50m-m1m2/` at 051fa46. A09 has both objects in storage and awaits import. A11 and A13 lacked completion receipts at the check.
+1. Keep the existing controllers running. The 16 local terminal evaluations reproduce all three table metrics from tier counts. Under `gs://memorylayers/neon-chess-h100-50m/`, check these prefixes for new complete.json and full_eval.json pairs. Verify step 600, treatment, seed and artifact hashes where present before adding results.
+   - `20261210/ablation-50m-m1m2/` at 051fa46. A09 was imported after checking its receipt, learner hash, treatment and evaluation digest. A11 and A13 lacked completion receipts at the check.
    - `20261210/pilot-50m-clean/` has the BF16 lag-0 reference in progress.
-   - `20261211/tm-50m-ablations/` has B01/B02 at e15beb5 and B03 at 4c823f9. B01 protects attention, B02 protects the last two blocks, B03 repeats B01 at lag 64.
-2. The controller host has rl-takeover-hourly.timer and separate BF16, B01/B02 and B03 user services. The B01/B02 service resolves HEAD on startup. Pin e15beb5 if recreating it. The A-series controller lock was held but its terminal ownership is unknown. Preserve that process through A11/A13 completion. Avoid duplicate watchers.
+   - `20261211/tm-50m-ablations/` has B01/B02 at e15beb5 and B03 at 4c823f9. B01 protects attention, B02 protects the last two blocks, B03 repeats B01 at lag 64. An earlier discussion in the new session used B03 for an unlaunched inverse layout. Use the committed arm definitions.
+2. The controller host has rl-takeover-hourly.timer and separate BF16, B01/B02 and B03 user services. The B01/B02 service resolves HEAD on startup. Pin e15beb5 if recreating it. The A-series controller now runs in the watchdog window of tmux session 6_2 alongside a status display. Preserve that window through A11/A13 completion. Avoid duplicate watchers.
 3. Compare B01 with B03 and check B02 against T03. Freeze a stable layout using synchronous results before assessing lag. The clean BF16 lag-64 control is still needed to complete the matched comparison. Keep the objective, evaluation, seed pairing and training budget fixed. Replicate across seeds and scale before generalizing.
 4. Benchmark real overlap, transferred bytes, lag distribution and allocated GPU-hours including idle workers. Compare time to shared quality targets and quality at equal budgets. Report unreachable targets and separate post-SFT costs from whole-pipeline totals.
