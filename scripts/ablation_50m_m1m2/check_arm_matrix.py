@@ -66,6 +66,8 @@ def verify_config(arm, cfg, sft):
         rollout.get("collect_full_log_probs", False),
     )
     expected = BASE if arm in TM_EXPECTED else EXPECTED[arm]
+    if arm == "B03":
+        expected = (*BASE[:2], 64, *BASE[3:])
     if got != expected:
         raise ValueError(f"{arm}: expected {expected}, got {got}")
     ref = cfg.actor_rollout_ref.ref

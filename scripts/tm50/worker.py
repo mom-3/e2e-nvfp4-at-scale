@@ -4,13 +4,14 @@ import os
 import subprocess
 
 from scripts.ablation_50m_m1m2.worker_state import Worker
-from scripts.tm50.arms import ARMS, ROOT
+from scripts.tm50.arms import ARMS, ROOT, lag
 
 
 class TMWorker(Worker):
     def __init__(self):
-        slug = ARMS[os.environ["ARM"]]
-        super().__init__(condition=slug, canonical=f"{ROOT}/{slug}", policy_lag=0)
+        arm = os.environ["ARM"]
+        slug = ARMS[arm]
+        super().__init__(condition=slug, canonical=f"{ROOT}/{slug}", policy_lag=lag(arm))
 
     def status(self, gpu_stats):
         # The PIDs prove that the real rollout/learner owns GPU memory during this sample.

@@ -9,6 +9,7 @@ ARMS = {
     "T04": "n4-tm-full",
     "B01": "n4-attn-bf16",
     "B02": "n4-last2-bf16",
+    "B03": "n4-attn-bf16-lag64",
 }
 
 
@@ -16,6 +17,10 @@ def vm_name(arm):
     if arm not in ARMS:
         raise ValueError(f"Unexpected arm {arm!r}")
     return f"tm50-{arm.lower()}"
+
+
+def lag(arm):
+    return 64 if arm == "B03" else 0
 
 
 def overrides(arm):
@@ -29,10 +34,12 @@ def overrides(arm):
         flags.append(model + "act_four_over_six=true")
     if arm in ("T03", "T04"):
         flags.append(model + "tm_layout=true")
-    if arm == "B01":
+    if arm in ("B01", "B03"):
         flags.append(model + "attn_bf16=true")
     if arm == "B02":
         flags.append(model + "last2_bf16=true")
+    if lag(arm):
+        flags.append(f"++actor_rollout_ref.rollout.policy_lag={lag(arm)}")
     return flags
 
 

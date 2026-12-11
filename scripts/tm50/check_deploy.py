@@ -20,7 +20,7 @@ def result(stdout="", stderr="", rc=0):
 
 
 class DeployChecks(unittest.TestCase):
-    def test_only_four_private_spot_creates_and_three_zones(self):
+    def test_private_spot_creates_and_three_zones(self):
         for arm in ARMS:
             with patch.object(launch, "gcloud", side_effect=[
                 result(stderr="ZONE_RESOURCE_POOL_EXHAUSTED", rc=1), result(stderr="unavailable quota", rc=1),
@@ -77,7 +77,7 @@ class DeployChecks(unittest.TestCase):
             self.assertEqual(worker.canonical, f"{ROOT}/{slug}")
             self.assertEqual(worker.remote, f"{ROOT}/{slug}/_revisions/{COMMIT}")
             self.assertEqual(worker.identity, dict(arm=arm, condition=slug, seed=42, instance_id="501", commit=COMMIT))
-            self.assertEqual(worker.policy_lag, 0)
+            self.assertEqual(worker.policy_lag, 64 if arm == "B03" else 0)
         self.assertFalse(launch.missing("403 permission denied: not found"))
         self.assertTrue(launch.missing("The following URLs matched no objects or files"))
 

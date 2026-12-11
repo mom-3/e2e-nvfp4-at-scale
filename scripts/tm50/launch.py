@@ -11,9 +11,9 @@ import tempfile
 import time
 
 if __package__:
-    from .arms import ARMS, ROOT, vm_name
+    from .arms import ARMS, ROOT, lag, vm_name
 else:
-    from arms import ARMS, ROOT, vm_name
+    from arms import ARMS, ROOT, lag, vm_name
 
 REPO = Path(__file__).resolve().parents[2]
 PROJECT = "memorylayers"
@@ -168,10 +168,10 @@ def verify_completion(arm, commit, receipt):
             or (report["checkpoint_step"], report["seed"], report["batch_size"], report["samples_per_puzzle"])
                != (600, 42, 32, 8)):
         raise ValueError(f"{arm} terminal policy or eval budget mismatch")
-    required = dict(arm=arm, lag=0, precision="nvfp4", rollout_precision="nvfp4", loss_mode="vanilla",
+    required = dict(arm=arm, lag=lag(arm), precision="nvfp4", rollout_precision="nvfp4", loss_mode="vanilla",
                     backward_precision="bf16", rope_theta=1000000, decoded_backward=arm in ("T01", "T04"),
                     act_four_over_six=arm in ("T02", "T04"), tm_layout=arm in ("T03", "T04"),
-                    attn_bf16=arm == "B01", last2_bf16=arm == "B02")
+                    attn_bf16=arm in ("B01", "B03"), last2_bf16=arm == "B02")
     # Original T01–T04 receipts predate the two narrower layout flags.
     identity = {"attn_bf16": False, "last2_bf16": False, **identity}
     if not all(identity.get(key) == value for key, value in required.items()):
@@ -231,7 +231,10 @@ def main():
             return
         state_path = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / LABEL
         state_path.mkdir(parents=True, exist_ok=True)
-        with (state_path / "watch.lock").open("a") as lock, tempfile.TemporaryDirectory() as tmp:
+        if "B03" in selected and selected != ("B03",):
+            parser.error("Run B03 with its dedicated watchdog")
+        lock_name = "watch-b03.lock" if selected == ("B03",) else "watch.lock"
+        with (state_path / lock_name).open("a") as lock, tempfile.TemporaryDirectory() as tmp:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             startup, digest = publish(commit, Path(tmp))
             pending = set(selected)

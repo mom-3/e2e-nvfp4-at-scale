@@ -14,7 +14,7 @@ import torch
 from llm_tokens.chess.attention_ablation import AttentionOptions
 from llm_tokens.chess.rl_identity import checkpoint_identity, projection_options, treatment_sha256, validate_checkpoint_identity
 from scripts.ablation_50m_m1m2.check_arm_matrix import verify_config, verify_sft
-from scripts.tm50.arms import ARMS, overrides
+from scripts.tm50.arms import ARMS, lag, overrides
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +25,7 @@ def verify_arm(arm, config, sft):
     identity = checkpoint_identity(config.actor_rollout_ref)
     assert identity["arm"] == arm
     assert identity["attention"] == identity["ref_attention"]
-    assert identity["loss_mode"] == "vanilla" and identity["lag"] == 0
+    assert identity["loss_mode"] == "vanilla" and identity["lag"] == lag(arm)
     return identity
 
 

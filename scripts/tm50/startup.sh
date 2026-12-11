@@ -16,7 +16,7 @@ CODE_COMMIT=$(metadata attributes/tm-revision)
 CODE_SHA=$(metadata attributes/tm-bundle-sha256)
 INSTANCE_ID=$(metadata id)
 export ARM CODE_COMMIT INSTANCE_ID
-[[ "$ARM" =~ ^(T0[1-4]|B0[1-2])$ && "$(metadata name)" == "tm50-${ARM,,}" ]]
+[[ "$ARM" =~ ^(T0[1-4]|B0[1-3])$ && "$(metadata name)" == "tm50-${ARM,,}" ]]
 [[ "$SLUG" =~ ^n4-[a-z0-9-]+$ && "$CODE_COMMIT" =~ ^[a-f0-9]{40}$ && "$CODE_SHA" =~ ^[a-f0-9]{64}$ && "$INSTANCE_ID" =~ ^[0-9]+$ ]]
 BASE=gs://memorylayers/neon-chess-h100-50m
 ROOT="$BASE/20261211/tm-50m-ablations"

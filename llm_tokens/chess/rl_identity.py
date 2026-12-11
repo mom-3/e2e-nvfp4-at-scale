@@ -32,6 +32,7 @@ TM_EXPECTED = {
     "T04": (True, True, True, False, False),
     "B01": (False, False, False, True, False),
     "B02": (False, False, False, False, True),
+    "B03": (False, False, False, True, False),
 }
 
 
@@ -108,7 +109,7 @@ def checkpoint_identity(config):
     options = projection_options(model)
     if any(options.values()) or arm in TM_EXPECTED:
         identity.update({key: options[key] for key in PROJECTION_OPTIONS[:3]})
-        identity.update({key: options[key] for key in PROJECTION_OPTIONS[3:] if options[key] or arm in ("B01", "B02")})
+        identity.update({key: options[key] for key in PROJECTION_OPTIONS[3:] if options[key] or arm in ("B01", "B02", "B03")})
     if arm is not None:
         settings = (
             loss,
@@ -120,6 +121,8 @@ def checkpoint_identity(config):
             identity["collect_full_log_probs"],
         )
         expected_settings = BASE if arm in TM_EXPECTED else EXPECTED.get(arm)
+        if arm == "B03":
+            expected_settings = (*BASE[:2], 64, *BASE[3:])
         expected_options = TM_EXPECTED.get(arm, (False,) * len(PROJECTION_OPTIONS))
         if settings != expected_settings or tuple(options.values()) != expected_options:
             raise ValueError(f"Configured ablation {arm} disagrees with its approved treatment: {settings}, {options}")
