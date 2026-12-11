@@ -16,6 +16,7 @@ case "$NAME" in
     pilot50m-w4a4-lag0) PRECISION=nvfp4 POLICY_LAG=0 ;;
     pilot50m-w4a16-lag0) PRECISION=nvfp4_w4a16 POLICY_LAG=0 ;;
     pilot50m-w4a4-lag64) PRECISION=nvfp4 POLICY_LAG=64 ;;
+    pilot50m-bf16-lag0) PRECISION=bf16 POLICY_LAG=0 ;;
     *) exit 1 ;;
 esac
 # DLVM may install the Cloud SDK outside snap. Use its existing CLI at the locked path.

@@ -13,7 +13,7 @@ ROOT = "gs://memorylayers/neon-chess-h100-50m/20261210/pilot-50m-clean"
 LABEL = "pilot-50m-clean-20261210"
 ZONES = tuple(f"us-central1-{z}" for z in "abc")
 SFT = "pilot50m-sft"
-NAMES = (SFT, "pilot50m-w4a4-lag0", "pilot50m-w4a16-lag0", "pilot50m-w4a4-lag64")
+NAMES = (SFT, "pilot50m-w4a4-lag0", "pilot50m-w4a16-lag0", "pilot50m-w4a4-lag64", "pilot50m-bf16-lag0")
 
 
 def gcloud(*args, check=True):
