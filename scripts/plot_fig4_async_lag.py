@@ -84,7 +84,10 @@ def main():
         lw=1.5,
         label="Mismatch (BF16+NVFP4)",
     )
-    ax.axvspan(3.15, 3.85, color=COL["bf16"], alpha=0.07, lw=0)
+    ax.axhline(7.70, color=COL["bf16"], ls=":", lw=1.1, alpha=0.75)
+    ax.axhline(8.38, color=COL["nvfp4"], ls=":", lw=1.1, alpha=0.75)
+    ax.text(0.05, 7.15, "BF16 SFT (7.7%)", fontsize=7.0, color=COL["bf16"], va="top")
+    ax.text(0.05, 8.65, "NVFP4 SFT (8.4%)", fontsize=7.0, color=COL["nvfp4"], va="bottom")
     ax.annotate(
         "BF16 cliff\n(−3.1 pp)",
         xy=(3.5, 11.4),
@@ -115,8 +118,12 @@ def main():
     ax = axes[1]
     ax.plot(X_IDX, BF16_P8, color=COL["bf16"], marker="o", ms=5.5, mec="white", mew=0.6, lw=2.1)
     ax.plot(X_IDX, NVFP4_P8, color=COL["nvfp4"], marker="s", ms=5.5, mec="white", mew=0.6, lw=2.1)
+    ax.axhline(30.45, color=COL["bf16"], ls=":", lw=1.1, alpha=0.75)
+    ax.axhline(34.41, color=COL["nvfp4"], ls=":", lw=1.1, alpha=0.75)
+    ax.text(0.05, 29.8, "BF16 SFT (30.5%)", fontsize=7.0, color=COL["bf16"], va="top")
+    ax.text(0.05, 34.75, "NVFP4 SFT (34.4%)", fontsize=7.0, color=COL["nvfp4"], va="bottom")
     ax.annotate(
-        "NVFP4 coverage surge\n30.8% → 39.5% (+8.7 pp)",
+        "NVFP4 coverage surge\n30.8% → 39.5% (+5.1 pp over SFT)",
         xy=(6, 39.46),
         xytext=(1.7, 40.2),
         fontsize=7.6,
@@ -141,56 +148,38 @@ def main():
     ax.set_xticks(X_IDX)
     ax.set_xticklabels([str(l) for l in LAGS])
 
-    # --- Panel C: Empirical Drift Phase Diagram (sqrt(KL_quant) vs sqrt(KL_lag)) ---
+    # --- Panel C: Empirical KL Additivity Test (same X-axis: Async policy lag 0..64) ---
     ax = axes[2]
-    # Pure lag drift from BF16 sweep: x = sqrt(max(0, k3_bf16(L) - k3_bf16(0)))
+    kl_quant = NVFP4_K3[0]
     kl_lag = np.maximum(0.0, BF16_K3 - BF16_K3[0])
-    x_lag = np.sqrt(kl_lag)
-    y_bf16 = np.full_like(x_lag, np.sqrt(BF16_K3[0]))
-    y_nvfp4 = np.full_like(x_lag, np.sqrt(NVFP4_K3[0]))
+    pred_p2 = kl_quant + kl_lag
+    pred_p1 = (np.sqrt(kl_quant) + np.sqrt(kl_lag)) ** 2
 
-    # Stability threshold radius r0 ~ sqrt(0.022) (~0.148, between BF16 lag=8..32 & NVFP4 lag=0..64)
-    r0 = 0.145
-    theta = np.linspace(0, np.pi / 2, 160)
-    # p=2 orthogonal (circle: x^2 + y^2 = r0^2) -> matches empirical sub-additivity
-    ax.plot(r0 * np.cos(theta), r0 * np.sin(theta), color=INK, ls="-", lw=2.0, label=r"$p=2$ orthogonal (observed)")
-    # p=1 linear budget (x + y = r0)
-    t_lin = np.linspace(0, r0, 80)
-    ax.plot(t_lin, r0 - t_lin, color="#7a8b99", ls="--", lw=1.35, label=r"$p=1$ linear")
-    # gamma > 0 super-additive / malignant coupling (x^0.65 + y^0.65 = r0^0.65)
-    u = np.linspace(0, r0, 120)
-    y_sup = np.maximum(0.0, (r0 ** 0.65 - u ** 0.65)) ** (1.0 / 0.65)
-    ax.plot(u, y_sup, color="#b07c7c", ls=":", lw=1.4, label=r"$\gamma>0$ super-additive")
+    ax.plot(X_IDX, pred_p1, color="#7a8b99", ls="--", lw=1.6, label=r"$p=1$ collinear $(\sqrt{\mathrm{KL}_q}+\sqrt{\Delta\mathrm{KL}_{\mathrm{lag}}})^2$")
+    ax.plot(X_IDX, pred_p2, color=INK, ls="-.", lw=1.65, label=r"$p=2$ orthogonal $\mathrm{KL}_q+\Delta\mathrm{KL}_{\mathrm{lag}}$")
+    ax.fill_between(X_IDX, NVFP4_K3, pred_p1, color="#7a8b99", alpha=0.07, lw=0)
+    ax.plot(X_IDX, NVFP4_K3, color=COL["nvfp4"], marker="s", ms=5.5, mec="white", mew=0.6, lw=2.1, zorder=5)
+    ax.plot(X_IDX, BF16_K3, color=COL["bf16"], marker="o", ms=5.5, mec="white", mew=0.6, lw=2.1, zorder=5)
 
-    # Light shading for stable interior (inside p=2 circle)
-    ax.fill_between(r0 * np.cos(theta), 0, r0 * np.sin(theta), color="#2d936c", alpha=0.06, lw=0)
-
-    # Overlay real BF16 points (lag 0..8 solid, lag 16..64 open/degraded)
-    ax.scatter(x_lag[:4], y_bf16[:4], color=COL["bf16"], marker="o", s=34, edgecolor="white", lw=0.5, zorder=5)
-    ax.scatter(x_lag[4:], y_bf16[4:], facecolors="white", edgecolors=COL["bf16"], marker="o", s=36, lw=1.3, zorder=5)
-    # Overlay real NVFP4 points (all lag 0..64 along y = sqrt(0.01576) = 0.1255)
-    ax.scatter(x_lag, y_nvfp4, color=COL["nvfp4"], marker="s", s=32, edgecolor="white", lw=0.5, zorder=5)
-    # Overlay Mismatch collapse point (clamped visually with upward indicator since sqrt(0.459)=0.68)
-    ax.scatter([0.006], [0.215], color=COL["mis"], marker="X", s=65, zorder=6)
     ax.annotate(
-        "Mismatch collapse\n(off-scale, 0.68)",
-        xy=(0.006, 0.215),
-        xytext=(0.018, 0.175),
-        fontsize=7.2,
-        color=COL["mis"],
-        arrowprops=dict(arrowstyle="->", color=COL["mis"], lw=0.8),
+        "2.5× below $p=1$\n(& below $p=2$)",
+        xy=(5, NVFP4_K3[5]),
+        xytext=(3.2, 0.036),
+        fontsize=7.5,
+        color=COL["nvfp4"],
+        fontweight="semibold",
+        arrowprops=dict(arrowstyle="->", color=COL["nvfp4"], lw=0.85),
     )
-    ax.annotate("BF16 lag=16..64", xy=(x_lag[5], y_bf16[5]), xytext=(0.078, 0.032), fontsize=7.2, color=COL["bf16"])
-    ax.annotate("NVFP4 lag=0..64", xy=(x_lag[5], y_nvfp4[5]), xytext=(0.092, 0.155), fontsize=7.2, color=COL["nvfp4"])
 
     ax.set(
-        title="C. Precision × lag drift phase diagram",
-        xlabel=r"Async lag drift $\sqrt{\Delta\mathrm{KL}_{\mathrm{lag}}}$ ($\sqrt{\mathrm{nat/tok}}$)",
-        ylabel=r"Quantization drift $\sqrt{\mathrm{KL}_{\mathrm{quant}}}$ ($\sqrt{\mathrm{nat/tok}}$)",
-        xlim=(-0.008, 0.185),
-        ylim=(-0.01, 0.235),
+        title="C. Per-token KL drift: measured vs. coupling",
+        xlabel="Async policy lag (steps)",
+        ylabel=r"Mean per-token $\mathrm{kl}_{k3}$ (nat/tok)",
+        ylim=(-0.002, 0.060),
     )
-    ax.legend(loc="upper right", fontsize=7.3, handlelength=1.6)
+    ax.set_xticks(X_IDX)
+    ax.set_xticklabels([str(l) for l in LAGS])
+    ax.legend(loc="upper left", fontsize=7.2, handlelength=1.8)
 
     # Global top legend
     global_handles = [
@@ -217,9 +206,8 @@ def main():
         fontweight="semibold",
     )
     note = (
-        "All 14 50M Stage 2 runs (lag ∈ {0, 2, 4, 8, 16, 32, 64}, n=8 on 555 B3–B4 puzzles) plus 2 Mismatch controls (lag=0, 4). "
-        "Panel C plots measured per-token drift (sqrt(kl_k3)) against coupling boundaries:\n"
-        "measured NVFP4 KL at lag=16..64 (0.017–0.021) stays at or below the orthogonal sum KL_quant + KL_lag (p=2), confirming sub-additive coupling rather than malignant compounding (γ>0)."
+        "All 14 50M Stage 2 runs (lag ∈ {0, 2, 4, 8, 16, 32, 64}, n=8 on 555 B3–B4 puzzles) plus 2 Mismatch controls (lag=0, 4); dotted lines in A–B show SFT step-0 baselines.\n"
+        "Panel C compares measured per-token kl_k3 vs. zero-free-parameter predictions from KL_q=NVFP4(0) and ΔKL_lag=BF16(L)−BF16(0); lag=64 exhibits gentler policy drift (lower clip rate)."
     )
     fig.text(0.045, 0.012, note, ha="left", va="bottom", fontsize=7.4, color="#4a5c6a")
     fig.tight_layout(rect=(0.01, 0.085, 0.99, 0.915), w_pad=2.0)
