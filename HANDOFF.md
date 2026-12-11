@@ -1,3 +1,5 @@
+> For current priorities and run status, see the [Quant4 handoff](QUANT4.md). This document is a historical snapshot.
+
 # E2E NVFP4 Scaling Laws (`pre2post-chess`) — Handoff (`2026-12-09T15:40Z`)
 
 ## 1. Project & Repo State

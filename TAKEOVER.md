@@ -1,3 +1,5 @@
+> For current priorities and run status, see the [Quant4 handoff](QUANT4.md). This document is a historical snapshot.
+
 # Agent Takeover Guide — E2E Low-Precision Scaling Laws (`e2e-nvfp4-at-scale`)
 
 **Updated:** 2026-12-08 18:53 UTC  
