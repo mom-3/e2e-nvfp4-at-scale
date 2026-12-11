@@ -38,6 +38,12 @@ def mismatch(p,own):
         board.push_uci(m)
     return 'exact' if len(own)==len(p['line'][::2]) else 'extra'
 
+def alternative_mate(v):
+    if not isinstance(v,tuple): return False
+    board=chess.Board(v[2])
+    board.push_uci(v[4])
+    return board.is_checkmate()
+
 def paired(a,b):
     delta=[pass8(y)-pass8(x) for x,y in zip(a,b)]
     rng=random.Random(42)
@@ -48,27 +54,36 @@ def paired(a,b):
                 retained=sum(x>0 and y>0 for x,y in zip(a,b)))
 
 def audit(root,arms):
-    counts={}; seen=collections.defaultdict(collections.Counter)
+    counts={}; mate_counts={}; seen=collections.defaultdict(collections.Counter)
     summary={}
     for arm in arms:
         groups,digest=load(root,arm)
-        hits=[]; original=[]; types=collections.Counter()
+        hits=[]; plus=[]; original=[]; types=collections.Counter()
         for p in PANEL:
             group=groups[p['id']]
-            exact=0
+            exact=mates=0
             for r in group:
                 assert r['score']==int(r['moves']==p['line'][::2])
                 v=mismatch(p,r['own'])
                 types[v if isinstance(v,str) else 'legal_alternative']+=1
                 if isinstance(v,tuple): seen[v][arm]+=1
                 exact+=v=='exact'
+                mates+=alternative_mate(v)
             hits.append(exact)
+            plus.append(exact+mates)
             original.append(int(sum(x['score'] for x in group)))
         counts[arm]=hits
+        mate_counts[arm]=plus
         summary[arm]=dict(model_hash=digest,by_puzzle=dict(zip(IDS,hits)),counts=types,
-                          original_scoring=dict(zip(IDS,original)),pass1=sum(hits)/2048,
+                          original_scoring=dict(zip(IDS,original)),
+                          alternate_mates={pid:y-x for pid,x,y in zip(IDS,hits,plus) if y>x},
+                          including_alternate_mates=dict(pass1=sum(plus)/2048,pass8=sum(map(pass8,plus))/32,
+                                                         covered=sum(x>0 for x in plus)),
+                          pass1=sum(hits)/2048,
                           pass8=sum(map(pass8,hits))/32,pass64=sum(x>0 for x in hits)/32)
     summary['paired']={a+'-to-'+b:paired(counts[a],counts[b]) for a,b in
+                       [('sft','lag0'),('sft','lag64'),('lag0','lag64'),('bf16','lag64')] if a in arms and b in arms}
+    summary['paired_with_mates']={a+'-to-'+b:paired(mate_counts[a],mate_counts[b]) for a,b in
                        [('sft','lag0'),('sft','lag64'),('lag0','lag64'),('bf16','lag64')] if a in arms and b in arms}
     (root/'coverage.json').write_text(json.dumps(summary,indent=2))
     return seen
@@ -103,7 +118,7 @@ def stockfish(root,seen):
                                    pv=alt['pv'],passes=ok))
                 if not ok: break
             result.append(dict(id=pid,ply=ply,fen=fen,gold=ref,alternative=move,
-                               samples=dict(freq),checks=checks,candidate=checks[-1]['passes']))
+                               samples=dict(freq),immediate_mate=alternative_mate((pid,ply,fen,ref,move)),checks=checks,candidate=checks[-1]['passes']))
     finally: engine.quit()
     (root/'alternatives.json').write_text(json.dumps(result,indent=2))
     print(len(result),'distinct legal deviations,',sum(x['candidate'] for x in result),'candidate moves')

@@ -14,6 +14,14 @@ def report(root):
     for a in arms:
         x=data[a]
         out.append(f"| {a} | {x['pass1']:.2%} | {x['pass8']:.2%} | {round(x['pass64']*32)}/32 | {sum(x['original_scoring'].values())} | {sum(x['by_puzzle'].values())} |")
+    out.extend(['','## Rules-verified alternative checkmates','',
+        'Add a success when the first deviation from the gold line immediately checkmates on the actual board. This conservative correction does not award credit for other engine-preferred moves.',''])
+    for a in arms:
+        x=data[a]['including_alternate_mates']
+        out.append(f"- {a} has {sum(data[a]['alternate_mates'].values())} additional mating draws, corrected Pass@1 {x['pass1']:.2%}, Pass@8 {x['pass8']:.2%}, and {x['covered']}/32 puzzles covered.")
+    for x in json.loads((root/'alternatives.json').read_text()):
+        if x.get('immediate_mate'):
+            out.append(f"- {x['id']} at ply {x['ply']+1} accepts {x['alternative']} as immediate mate instead of {x['gold']}. Observed draws {x['samples']}.")
     out.extend(['','## Matched changes','',
                 'Newly observed means absent in the first 64 draws and present in the comparison sample. A missing observation does not establish zero probability. Intervals resample puzzles within tier, conditional on these models and draws.',''])
     for name,p in data['paired'].items():
