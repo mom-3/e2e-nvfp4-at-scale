@@ -122,7 +122,7 @@ def check_all(sft):
                         raise
                 else:
                     assert arm == other, "Accepted a different treatment's checkpoint"
-    print("Four resolved pilot recipes, fixed reference, terminal evaluation and twelve cross-arm rejections passed")
+    print("All resolved pilot recipes, fixed reference, terminal evaluation and cross-arm rejections passed")
 
 
 if __name__ == "__main__":

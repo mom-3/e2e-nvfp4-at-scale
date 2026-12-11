@@ -26,10 +26,12 @@ EXPECTED = {
 NATIVE_ATTENTION = {"backend": "native", "compute_dtype": "native", "key_extent": 0}
 PROJECTION_OPTIONS = ("decoded_backward", "act_four_over_six", "tm_layout", "attn_bf16", "last2_bf16")
 TM_EXPECTED = {
-    "T01": (True, False, False),
-    "T02": (False, True, False),
-    "T03": (False, False, True),
-    "T04": (True, True, True),
+    "T01": (True, False, False, False, False),
+    "T02": (False, True, False, False, False),
+    "T03": (False, False, True, False, False),
+    "T04": (True, True, True, False, False),
+    "B01": (False, False, False, True, False),
+    "B02": (False, False, False, False, True),
 }
 
 
@@ -105,7 +107,8 @@ def checkpoint_identity(config):
     }
     options = projection_options(model)
     if any(options.values()) or arm in TM_EXPECTED:
-        identity.update(options)
+        identity.update({key: options[key] for key in PROJECTION_OPTIONS[:3]})
+        identity.update({key: options[key] for key in PROJECTION_OPTIONS[3:] if options[key] or arm in ("B01", "B02")})
     if arm is not None:
         settings = (
             loss,
@@ -117,7 +120,7 @@ def checkpoint_identity(config):
             identity["collect_full_log_probs"],
         )
         expected_settings = BASE if arm in TM_EXPECTED else EXPECTED.get(arm)
-        expected_options = TM_EXPECTED.get(arm, (False, False, False))
+        expected_options = TM_EXPECTED.get(arm, (False,) * len(PROJECTION_OPTIONS))
         if settings != expected_settings or tuple(options.values()) != expected_options:
             raise ValueError(f"Configured ablation {arm} disagrees with its approved treatment: {settings}, {options}")
         required = {
