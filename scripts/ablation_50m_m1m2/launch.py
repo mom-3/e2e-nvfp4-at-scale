@@ -301,7 +301,11 @@ def main():
     with (state_dir / "controller.lock").open("a") as lock, tempfile.TemporaryDirectory() as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         startup, checksum = bundle(commit, Path(tmp))
-        pending = set(ARMS)
+        # A revision-scoped pause survives controller restarts and leaves status readable.
+        paused = {arm for arm in ARMS if (state_dir / commit / f"{arm}.paused").is_file()}
+        if paused:
+            print(f"Skipping paused arms for {commit}: {sorted(paused)}", flush=True)
+        pending = set(ARMS) - paused
         failed = set()
         iteration = 0
         with ThreadPoolExecutor(max_workers=len(ARMS)) as pool:
