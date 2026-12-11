@@ -76,8 +76,8 @@ def owned(arm, row, commit):
     return dict(id=str(row["id"]), name=row["name"], zone=zone, status=row["status"])
 
 
-def fleet(commit):
-    names = {vm_name(arm): arm for arm in ARMS}
+def fleet(commit, selected=ARMS):
+    names = {vm_name(arm): arm for arm in selected}
     filters = " OR ".join(f"name={name}" for name in names)
     rows = json.loads(gcloud("compute", "instances", "list", f"--filter={filters}",
                              "--format=json(name,id,zone,status,labels)").stdout)
@@ -172,6 +172,8 @@ def verify_completion(arm, commit, receipt):
                     backward_precision="bf16", rope_theta=1000000, decoded_backward=arm in ("T01", "T04"),
                     act_four_over_six=arm in ("T02", "T04"), tm_layout=arm in ("T03", "T04"),
                     attn_bf16=arm == "B01", last2_bf16=arm == "B02")
+    # Original T01–T04 receipts predate the two narrower layout flags.
+    identity = {"attn_bf16": False, "last2_bf16": False, **identity}
     if not all(identity.get(key) == value for key, value in required.items()):
         raise ValueError(f"{arm} terminal treatment mismatch")
 
@@ -223,7 +225,7 @@ def main():
     commit = git("rev-parse", "--verify", f"{args.commit}^{{commit}}").decode().strip()
     with ThreadPoolExecutor(max_workers=len(selected)) as pool:
         if args.command == "status":
-            machines = fleet(commit)
+            machines = fleet(commit, selected)
             rows = pool.map(lambda arm: status(arm, commit, machines.get(arm)), selected)
             print(json.dumps(list(rows), indent=2))
             return
@@ -235,7 +237,7 @@ def main():
             pending = set(selected)
             cycle = 0
             while pending:
-                machines = fleet(commit)
+                machines = fleet(commit, selected)
                 jobs = {arm: pool.submit(reconcile, arm, commit, machines.get(arm), startup, digest, cycle)
                         for arm in sorted(pending)}
                 for arm, job in jobs.items():
