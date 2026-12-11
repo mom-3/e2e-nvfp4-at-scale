@@ -1,8 +1,8 @@
 """Redrawn Figure 2 (1x3 layout matching Fig 1): Pretraining and synchronous RL on chess puzzles.
 
 Panel A: Final Post-RL B3-B4 pass@1 (n=8) vs. clean common-holdout NLL (raw.45997 + raw.45998).
-Panel B: Local RL learning slopes vs. pretraining tokens (billions).
-Panel C: All 6 50M (600-step) online RL trajectories showing NVFP4 negative-slope drift without collapse.
+Panel B: Net RL gain (Final n=8 minus SFT step-0, pp) vs. pretraining tokens (billions).
+Panel C: Flagship 50M@9.2B online RL trajectories (BF16 vs. E2E NVFP4) with step-100 divergence callout.
 """
 
 import csv
@@ -64,7 +64,6 @@ def expfit_pos(x, y):
         A = np.column_stack([np.ones_like(e), e])
         c, *_ = np.linalg.lstsq(A, y, rcond=None)
         if c[0] < 0 or c[1] < 0:
-            # Clamp c0 = 0 and refit c1 >= 0
             c0 = 0.0
             c1 = max(0.0, float(np.dot(e, y) / np.dot(e, e)))
             c = np.array([c0, c1])
@@ -85,7 +84,7 @@ def scatter_pts(ax, rows, x, y, scale=100.0):
             v,
             w * scale,
             marker=MARK[r["size"]],
-            s=38,
+            s=40,
             facecolor=COL[r["precision"]],
             edgecolor="white",
             linewidth=0.55,
@@ -110,6 +109,7 @@ def main():
         r["L_clean"] = match_clean_lpt(r, ckpts)
         for k in ("T", "N", "R0", "R_ref", "B", "B_half95", "final_B3B4"):
             r[k] = float(r[k])
+        r["delta_rl"] = r["final_B3B4"] - r["R0"]
 
     val_rows = list(csv.DictReader(VAL_CSV.open()))
     val_by_run = {}
@@ -130,7 +130,7 @@ def main():
         F = np.array([r["final_B3B4"] for r in sub])
         f = expfit_pos(L, F)
         grid = np.linspace(L.min(), L.max(), 120)
-        ax.plot(grid, 100.0 * exp_predict(f, grid), color=COL[p], lw=1.85)
+        ax.plot(grid, 100.0 * exp_predict(f, grid), color=COL[p], lw=1.9)
         scatter_pts(ax, sub, L, F)
     ax.set(
         title="A. Final post-RL pass@1 (n=8)",
@@ -139,78 +139,94 @@ def main():
         ylim=(0, 15.8),
     )
 
-    # --- Panel B: Local RL learning slopes vs pretraining tokens ---
+    # --- Panel B: Net RL gain (Final - SFT step 0) vs pretraining tokens ---
     ax = axes[1]
     for p in ("bf16", "nvfp4"):
         sub = [r for r in runs if r["precision"] == p]
         T_B = np.array([r["T"] / 1e9 for r in sub])
-        B = np.array([r["B"] * 100.0 for r in sub])
+        D = np.array([r["delta_rl"] * 100.0 for r in sub])
         x = np.log10(T_B)
-        slope, intercept = np.polyfit(x, B, 1)
+        slope, intercept = np.polyfit(x, D, 1)
         gx = np.linspace(x.min(), x.max(), 120)
         pred = intercept + slope * gx
-        se = np.sqrt(np.sum((B - (intercept + slope * x)) ** 2) / (len(x) - 2))
+        se = np.sqrt(np.sum((D - (intercept + slope * x)) ** 2) / (len(x) - 2))
         t_crit = 2.364624251  # two-sided 95%, df=7
         d = t_crit * se * np.sqrt(1.0 / len(x) + (gx - x.mean()) ** 2 / np.sum((x - x.mean()) ** 2))
-        ax.plot(10 ** gx, pred, color=COL[p], lw=1.85)
+        ax.plot(10 ** gx, pred, color=COL[p], lw=1.9)
         ax.fill_between(10 ** gx, pred - d, pred + d, color=COL[p], alpha=0.11, lw=0)
-        scatter_pts(ax, sub, T_B, np.array([r["B"] for r in sub]))
+        scatter_pts(ax, sub, T_B, np.array([r["delta_rl"] for r in sub]))
     ax.axhline(0.0, color=INK, ls=":", lw=0.9)
     ax.set(
         xscale="log",
-        title="B. Local RL learning slopes",
+        title="B. Net RL gain over SFT (Final − Step 0)",
         xlabel="Pretraining tokens (billions)",
-        ylabel="Pass@1 gain (pp / RL decade)",
-        ylim=(-1.8, 3.5),
+        ylabel=r"$\Delta$ B3–B4 pass@1 (pp)",
+        ylim=(-1.4, 8.2),
     )
     ax.set_xticks([1, 2, 3, 5, 10])
     ax.get_xaxis().set_major_formatter(plt.ScalarFormatter())
 
-    # --- Panel C: All 6 50M (600-step) online RL trajectories ---
+    # --- Panel C: Flagship 50M@9.2B online RL trajectories ---
     ax = axes[2]
-    pairs = [
-        ("9.2B", "50m_9.2B_bf16", "50m_9.2B_nvfp4", "^", 2.05, 1.0),
-        ("2.3B / 2.8B", "50m_2.3B_bf16", "50m_2.76B_nvfp4", "s", 1.65, 0.88),
-        ("0.7B / 0.9B", "50m_0.69B_bf16", "50m_0.92B_nvfp4", "o", 1.35, 0.78),
-    ]
-    for label, b_name, n_name, mk, lw, alpha in pairs:
-        for p, rname in (("bf16", b_name), ("nvfp4", n_name)):
-            pts = val_by_run[rname]
-            steps = np.array([s for s, _ in pts])
-            vals = np.array([v for _, v in pts])
-            ax.plot(
-                steps,
-                vals,
-                color=COL[p],
-                lw=lw,
-                alpha=alpha,
-                marker=mk,
-                markersize=3.8 if mk == "^" else 3.2,
-                markevery=2,
-                markeredgecolor="white",
-                markeredgewidth=0.35,
-            )
+    for p, rname in (("bf16", "50m_9.2B_bf16"), ("nvfp4", "50m_9.2B_nvfp4")):
+        pts = val_by_run[rname]
+        steps = np.array([s for s, _ in pts])
+        vals = np.array([v for _, v in pts])
+        # Binomial 1-SE band on 554 puzzles
+        se_pct = np.sqrt((vals / 100.0) * (1.0 - vals / 100.0) / 554.0) * 100.0
+        ax.fill_between(steps, vals - se_pct, vals + se_pct, color=COL[p], alpha=0.12, lw=0)
+        ax.plot(
+            steps,
+            vals,
+            color=COL[p],
+            lw=2.15,
+            marker="o",
+            markersize=4.2,
+            markeredgecolor="white",
+            markeredgewidth=0.45,
+            zorder=4,
+        )
+    ax.axvline(100, color="#6d7f8c", ls="--", lw=1.0, zorder=2)
+    ax.annotate(
+        "Step 100: NVFP4 matches\nBF16 (~11.9%), then drifts",
+        xy=(100, 11.91),
+        xytext=(165, 13.9),
+        fontsize=7.7,
+        color=INK,
+        arrowprops=dict(arrowstyle="->", color="#6d7f8c", lw=0.9),
+    )
+    ax.annotate(
+        "BF16: 13.4%\n(14.0% n=8)",
+        xy=(600, 13.36),
+        xytext=(460, 14.3),
+        fontsize=7.6,
+        color=COL["bf16"],
+        fontweight="semibold",
+    )
+    ax.annotate(
+        "NVFP4: 9.8%\n(9.5% n=8)",
+        xy=(600, 9.75),
+        xytext=(445, 7.2),
+        fontsize=7.6,
+        color=COL["nvfp4"],
+        fontweight="semibold",
+        arrowprops=dict(arrowstyle="->", color=COL["nvfp4"], lw=0.8),
+    )
     ax.set(
-        title="C. 50M online RL trajectories (600 steps)",
+        title="C. Flagship 50M @ 9.2B online RL trajectory",
         xlabel="RL update step",
         ylabel="Online B3–B4 pass@1 (%)",
-        xlim=(-15, 620),
-        ylim=(0.8, 15.8),
+        xlim=(-15, 625),
+        ylim=(5.5, 16.0),
     )
-    c_handles = [
-        Line2D([], [], color=INK, marker="^", lw=1.9, ms=5, label="9.2B"),
-        Line2D([], [], color=INK, marker="s", lw=1.5, ms=4.5, label="2.3B / 2.8B"),
-        Line2D([], [], color=INK, marker="o", lw=1.3, ms=4.5, label="0.7B / 0.9B"),
-    ]
-    ax.legend(handles=c_handles, title="50M pretrain budget", title_fontsize=7.6, loc="upper left", fontsize=7.6, handlelength=1.5)
 
     # Global unified legend (top right, aligned with suptitle)
     global_handles = [
         Line2D([], [], color=COL["bf16"], lw=2.2, label="BF16"),
         Line2D([], [], color=COL["nvfp4"], lw=2.2, label="E2E NVFP4"),
-        Line2D([], [], color=INK, marker="o", lw=0, ms=5.5, label="10M (A, B)"),
-        Line2D([], [], color=INK, marker="s", lw=0, ms=5.5, label="20M (A, B)"),
-        Line2D([], [], color=INK, marker="^", lw=0, ms=5.5, label="50M (A, B)"),
+        Line2D([], [], color=INK, marker="o", lw=0, ms=5.5, label="10M"),
+        Line2D([], [], color=INK, marker="s", lw=0, ms=5.5, label="20M"),
+        Line2D([], [], color=INK, marker="^", lw=0, ms=5.5, label="50M"),
     ]
     fig.legend(
         handles=global_handles,
@@ -232,8 +248,8 @@ def main():
     )
     note = (
         "All 18 synchronous GRPO runs (lag=0) plotted against clean common-holdout pretraining NLL (raw.45997 + raw.45998). "
-        "Panel A shows final n=8 eval (555 puzzles) with positive-offset exponential fits; Panel B shows per-run OLS slopes with 95% CI.\n"
-        "Panel C shows all six 50M online trajectories (554 puzzles, 1 rollout/puzzle every 50 steps): NVFP4 starts at or above BF16 at step 0 but drifts downward without collapse."
+        "Panel A shows final n=8 eval (555 puzzles) with positive-offset exponential fits; Panel B shows net RL gain over SFT step 0.\n"
+        "Panel C shows the flagship 50M @ 9.2B online trajectories (554 puzzles, 1 rollout/puzzle every 50 steps; shading = ±1 binomial SE)."
     )
     fig.text(0.045, 0.012, note, ha="left", va="bottom", fontsize=7.5, color="#4a5c6a")
     fig.tight_layout(rect=(0.01, 0.08, 0.99, 0.915), w_pad=2.0)
