@@ -1,13 +1,13 @@
 """Report sampled coverage, novelty controls and first-deviation evidence."""
 import json,sys,collections
 from pathlib import Path
-from analyze import IDS,ARMS,load
+from analyze import IDS,ALL_ARMS,load
 
 def report(root):
     data=json.loads((root/'coverage.json').read_text())
-    arms=[a for a in ARMS if a in data]
+    arms=[a for a in ALL_ARMS if a in data]
     out=['# Discovery pilot','',
-         'The same 16 B3 and 16 B4 puzzles appear in each arm, with 64 draws each. SFT uses NVFP4. Lag 0 and lag 64 use the clean W4A4 line. The BF16 pilot starts from the clean SFT export and changes both training and evaluation precision. The main comparison is lag 64 versus lag 0 within W4A4.','',
+         'The same 16 B3 and 16 B4 puzzles appear in each arm, with 64 draws each. SFT uses NVFP4. Lag 0 and lag 64 use the clean W4A4 line. The BF16 pilot starts from the clean SFT export and changes both training and evaluation precision. Compare lag 64 versus lag 0 within each W4A4 loss. A05 and A12 use TIS2 at lag 0 and 64 respectively.','',
          'Only model moves count. Pass@8 averages the probability of at least one exact solution in eight draws sampled without replacement from the 64.','',
          '| Arm | Pass@1 | Pass@8 | Puzzles solved at least once | Original scorer hits | Model-only hits |',
          '|---|---:|---:|---:|---:|---:|']

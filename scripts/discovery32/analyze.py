@@ -6,6 +6,9 @@ import chess, chess.engine
 PANEL=json.loads(Path(__file__).with_name('panel.json').read_text())
 IDS=[p['id'] for p in PANEL]
 ARMS=['sft','lag0','lag64','bf16']
+ALL_ARMS=ARMS+['A05','A12']
+PAIRS=[('sft','lag0'),('sft','lag64'),('lag0','lag64'),('bf16','lag64'),
+       ('sft','A05'),('sft','A12'),('lag0','A05'),('lag64','A12'),('A05','A12')]
 def load(root,arm):
     groups={i:[] for i in IDS}
     digests=set()
@@ -81,10 +84,10 @@ def audit(root,arms):
                                                          covered=sum(x>0 for x in plus)),
                           pass1=sum(hits)/2048,
                           pass8=sum(map(pass8,hits))/32,pass64=sum(x>0 for x in hits)/32)
-    summary['paired']={a+'-to-'+b:paired(counts[a],counts[b]) for a,b in
-                       [('sft','lag0'),('sft','lag64'),('lag0','lag64'),('bf16','lag64')] if a in arms and b in arms}
-    summary['paired_with_mates']={a+'-to-'+b:paired(mate_counts[a],mate_counts[b]) for a,b in
-                       [('sft','lag0'),('sft','lag64'),('lag0','lag64'),('bf16','lag64')] if a in arms and b in arms}
+    summary['paired']={a+'-to-'+b:paired(counts[a],counts[b]) for a,b in PAIRS
+                       if a in arms and b in arms}
+    summary['paired_with_mates']={a+'-to-'+b:paired(mate_counts[a],mate_counts[b]) for a,b in PAIRS
+                       if a in arms and b in arms}
     (root/'coverage.json').write_text(json.dumps(summary,indent=2))
     return seen
 

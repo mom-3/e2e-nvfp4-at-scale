@@ -1,0 +1,846 @@
+{
+  "sft": {
+    "model_hash": "980f2d0c0345208b7daad8c9edfef5df99050d5bd6501d9aeb236c0e67b0af81",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 10,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 19,
+      "1Cx1e": 4,
+      "0SCsk": 0,
+      "1HHHU": 0,
+      "0dl9S": 6,
+      "0eQ3X": 23,
+      "0yhMg": 0,
+      "3tqYi": 28,
+      "153u0": 0,
+      "3uUeE": 0,
+      "3u1lF": 1,
+      "0WB1m": 0,
+      "EXtqO": 4,
+      "0mq8v": 0,
+      "19CWq": 1,
+      "1HuXy": 3,
+      "3uEi8": 1,
+      "0yWnK": 5,
+      "0XMls": 0,
+      "0gGN8": 9,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 4,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "counts": {
+      "legal_alternative": 1632,
+      "illegal": 225,
+      "exact": 118,
+      "short": 73
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 10,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 19,
+      "1Cx1e": 4,
+      "0SCsk": 0,
+      "1HHHU": 0,
+      "0dl9S": 6,
+      "0eQ3X": 23,
+      "0yhMg": 0,
+      "3tqYi": 28,
+      "153u0": 0,
+      "3uUeE": 0,
+      "3u1lF": 1,
+      "0WB1m": 0,
+      "EXtqO": 4,
+      "0mq8v": 0,
+      "19CWq": 1,
+      "1HuXy": 3,
+      "3uEi8": 1,
+      "0yWnK": 5,
+      "0XMls": 0,
+      "0gGN8": 9,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 4,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "alternate_mates": {
+      "3uUFk": 10
+    },
+    "including_alternate_mates": {
+      "pass1": 0.0625,
+      "pass8": 0.23429772689019424,
+      "covered": 14
+    },
+    "pass1": 0.0576171875,
+    "pass8": 0.2329420290185936,
+    "pass64": 0.4375
+  },
+  "lag0": {
+    "model_hash": "d7e9d95e554e523d5b7e5e716c579e0ee608c85d3c9c9d36112ada8303116efe",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 38,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 42,
+      "1Cx1e": 2,
+      "0SCsk": 0,
+      "1HHHU": 2,
+      "0dl9S": 1,
+      "0eQ3X": 38,
+      "0yhMg": 0,
+      "3tqYi": 24,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 3,
+      "0WB1m": 3,
+      "EXtqO": 5,
+      "0mq8v": 0,
+      "19CWq": 0,
+      "1HuXy": 5,
+      "3uEi8": 0,
+      "0yWnK": 1,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 11,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "counts": {
+      "short": 158,
+      "illegal": 360,
+      "legal_alternative": 1352,
+      "exact": 178
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 38,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 42,
+      "1Cx1e": 2,
+      "0SCsk": 0,
+      "1HHHU": 2,
+      "0dl9S": 1,
+      "0eQ3X": 38,
+      "0yhMg": 0,
+      "3tqYi": 24,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 3,
+      "0WB1m": 3,
+      "EXtqO": 5,
+      "0mq8v": 0,
+      "19CWq": 0,
+      "1HuXy": 5,
+      "3uEi8": 0,
+      "0yWnK": 1,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 11,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "alternate_mates": {
+      "3uUFk": 3
+    },
+    "including_alternate_mates": {
+      "pass1": 0.08837890625,
+      "pass8": 0.23456022514565933,
+      "covered": 14
+    },
+    "pass1": 0.0869140625,
+    "pass8": 0.23455850110817641,
+    "pass64": 0.4375
+  },
+  "lag64": {
+    "model_hash": "82521e6b81f575cdef7b060bec7f70514fd70c18154e7180e0a4be5a9320b2b7",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 35,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 28,
+      "1Cx1e": 14,
+      "0SCsk": 0,
+      "1HHHU": 4,
+      "0dl9S": 4,
+      "0eQ3X": 20,
+      "0yhMg": 0,
+      "3tqYi": 32,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 4,
+      "0WB1m": 8,
+      "EXtqO": 6,
+      "0mq8v": 0,
+      "19CWq": 4,
+      "1HuXy": 4,
+      "3uEi8": 0,
+      "0yWnK": 4,
+      "0XMls": 0,
+      "0gGN8": 3,
+      "16KXU": 2,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 4,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "counts": {
+      "illegal": 224,
+      "legal_alternative": 1580,
+      "short": 65,
+      "exact": 179
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 35,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 28,
+      "1Cx1e": 14,
+      "0SCsk": 0,
+      "1HHHU": 4,
+      "0dl9S": 4,
+      "0eQ3X": 20,
+      "0yhMg": 0,
+      "3tqYi": 32,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 4,
+      "0WB1m": 8,
+      "EXtqO": 6,
+      "0mq8v": 0,
+      "19CWq": 4,
+      "1HuXy": 4,
+      "3uEi8": 0,
+      "0yWnK": 4,
+      "0XMls": 0,
+      "0gGN8": 3,
+      "16KXU": 2,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 4,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "alternate_mates": {
+      "3uUFk": 3
+    },
+    "including_alternate_mates": {
+      "pass1": 0.0888671875,
+      "pass8": 0.31053695993820807,
+      "covered": 17
+    },
+    "pass1": 0.08740234375,
+    "pass8": 0.31042133937109145,
+    "pass64": 0.53125
+  },
+  "bf16": {
+    "model_hash": "5a735803c3e402ee6c905afa3b53c55e835b7953d6c91611bd64a6a4ab950944",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 46,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 56,
+      "1Cx1e": 22,
+      "0SCsk": 0,
+      "1HHHU": 2,
+      "0dl9S": 5,
+      "0eQ3X": 36,
+      "0yhMg": 0,
+      "3tqYi": 24,
+      "153u0": 0,
+      "3uUeE": 1,
+      "3u1lF": 17,
+      "0WB1m": 26,
+      "EXtqO": 0,
+      "0mq8v": 1,
+      "19CWq": 1,
+      "1HuXy": 0,
+      "3uEi8": 0,
+      "0yWnK": 7,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 2,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 16,
+      "1Bdoi": 0,
+      "0rIri": 1
+    },
+    "counts": {
+      "legal_alternative": 1590,
+      "exact": 263,
+      "illegal": 84,
+      "short": 111
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 46,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 56,
+      "1Cx1e": 22,
+      "0SCsk": 0,
+      "1HHHU": 2,
+      "0dl9S": 5,
+      "0eQ3X": 36,
+      "0yhMg": 0,
+      "3tqYi": 24,
+      "153u0": 0,
+      "3uUeE": 1,
+      "3u1lF": 17,
+      "0WB1m": 26,
+      "EXtqO": 0,
+      "0mq8v": 1,
+      "19CWq": 1,
+      "1HuXy": 0,
+      "3uEi8": 0,
+      "0yWnK": 7,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 2,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 16,
+      "1Bdoi": 0,
+      "0rIri": 1
+    },
+    "alternate_mates": {
+      "3uUFk": 2
+    },
+    "including_alternate_mates": {
+      "pass1": 0.12939453125,
+      "pass8": 0.3089312840801885,
+      "covered": 16
+    },
+    "pass1": 0.12841796875,
+    "pass8": 0.3089312840731282,
+    "pass64": 0.5
+  },
+  "A05": {
+    "model_hash": "16d7e685c9a9f6c1685cc5f1007b6c20c2e17c8ef706d8a01143e0b758410a09",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 44,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 44,
+      "1Cx1e": 11,
+      "0SCsk": 0,
+      "1HHHU": 6,
+      "0dl9S": 1,
+      "0eQ3X": 19,
+      "0yhMg": 1,
+      "3tqYi": 28,
+      "153u0": 0,
+      "3uUeE": 1,
+      "3u1lF": 14,
+      "0WB1m": 17,
+      "EXtqO": 5,
+      "0mq8v": 0,
+      "19CWq": 2,
+      "1HuXy": 6,
+      "3uEi8": 0,
+      "0yWnK": 10,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 1,
+      "1Bdoi": 0,
+      "0rIri": 1
+    },
+    "counts": {
+      "legal_alternative": 1593,
+      "exact": 211,
+      "illegal": 125,
+      "short": 119
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 44,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 44,
+      "1Cx1e": 11,
+      "0SCsk": 0,
+      "1HHHU": 6,
+      "0dl9S": 1,
+      "0eQ3X": 19,
+      "0yhMg": 1,
+      "3tqYi": 28,
+      "153u0": 0,
+      "3uUeE": 1,
+      "3u1lF": 14,
+      "0WB1m": 17,
+      "EXtqO": 5,
+      "0mq8v": 0,
+      "19CWq": 2,
+      "1HuXy": 6,
+      "3uEi8": 0,
+      "0yWnK": 10,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 1,
+      "1Bdoi": 0,
+      "0rIri": 1
+    },
+    "alternate_mates": {
+      "3uUFk": 5
+    },
+    "including_alternate_mates": {
+      "pass1": 0.10546875,
+      "pass8": 0.30658664872437275,
+      "covered": 17
+    },
+    "pass1": 0.10302734375,
+    "pass8": 0.306585804772907,
+    "pass64": 0.53125,
+    "learner_sha256": "d39959f42b223e677c1cbf41f8cfd960246fe87b8e224ab7949056c3f78b9965"
+  },
+  "A12": {
+    "model_hash": "9269728221b4c49c264e1abe8f3af95a7d429aea2fc1e2a387f01df41c71d20e",
+    "by_puzzle": {
+      "3uSvA": 0,
+      "19qgq": 48,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 12,
+      "1Cx1e": 0,
+      "0SCsk": 0,
+      "1HHHU": 18,
+      "0dl9S": 4,
+      "0eQ3X": 9,
+      "0yhMg": 0,
+      "3tqYi": 17,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 18,
+      "0WB1m": 9,
+      "EXtqO": 11,
+      "0mq8v": 0,
+      "19CWq": 0,
+      "1HuXy": 0,
+      "3uEi8": 0,
+      "0yWnK": 0,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 12,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "counts": {
+      "legal_alternative": 1652,
+      "illegal": 226,
+      "exact": 161,
+      "short": 9
+    },
+    "original_scoring": {
+      "3uSvA": 0,
+      "19qgq": 48,
+      "196aO": 0,
+      "3uVoM": 0,
+      "3uUFk": 12,
+      "1Cx1e": 0,
+      "0SCsk": 0,
+      "1HHHU": 18,
+      "0dl9S": 4,
+      "0eQ3X": 9,
+      "0yhMg": 0,
+      "3tqYi": 17,
+      "153u0": 0,
+      "3uUeE": 3,
+      "3u1lF": 18,
+      "0WB1m": 9,
+      "EXtqO": 11,
+      "0mq8v": 0,
+      "19CWq": 0,
+      "1HuXy": 0,
+      "3uEi8": 0,
+      "0yWnK": 0,
+      "0XMls": 0,
+      "0gGN8": 0,
+      "16KXU": 0,
+      "3tr0U": 0,
+      "0tDVr": 0,
+      "14xsx": 0,
+      "3ua3c": 0,
+      "1NiC4": 12,
+      "1Bdoi": 0,
+      "0rIri": 0
+    },
+    "alternate_mates": {},
+    "including_alternate_mates": {
+      "pass1": 0.07861328125,
+      "pass8": 0.26491259655218785,
+      "covered": 11
+    },
+    "pass1": 0.07861328125,
+    "pass8": 0.26491259655218785,
+    "pass64": 0.34375,
+    "learner_sha256": "959ee7bda49721838ad475c705026c85f292c5941b52b5e736e38900b5ac717b"
+  },
+  "paired": {
+    "sft-to-lag0": {
+      "pass8_delta": 0.0016164720895828176,
+      "paired_bootstrap_95": [
+        -0.07195385239445033,
+        0.07087124723392171
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m"
+      ],
+      "no_longer_observed": [
+        "19CWq",
+        "3uEi8",
+        "0gGN8"
+      ],
+      "retained": 11
+    },
+    "sft-to-lag64": {
+      "pass8_delta": 0.07747931035249789,
+      "paired_bootstrap_95": [
+        0.01318189584528872,
+        0.14433483256889013
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m",
+        "16KXU"
+      ],
+      "no_longer_observed": [
+        "3uEi8"
+      ],
+      "retained": 13
+    },
+    "lag0-to-lag64": {
+      "pass8_delta": 0.07586283826291507,
+      "paired_bootstrap_95": [
+        0.015487406879179658,
+        0.1413041301838228
+      ],
+      "newly_observed": [
+        "19CWq",
+        "0gGN8",
+        "16KXU"
+      ],
+      "no_longer_observed": [],
+      "retained": 14
+    },
+    "bf16-to-lag64": {
+      "pass8_delta": 0.0014900552979632727,
+      "paired_bootstrap_95": [
+        -0.07420699109823681,
+        0.07615296932574978
+      ],
+      "newly_observed": [
+        "EXtqO",
+        "1HuXy",
+        "0gGN8",
+        "16KXU"
+      ],
+      "no_longer_observed": [
+        "0mq8v",
+        "3tr0U",
+        "0rIri"
+      ],
+      "retained": 13
+    },
+    "sft-to-A05": {
+      "pass8_delta": 0.07364377575431338,
+      "paired_bootstrap_95": [
+        -0.024027730722091262,
+        0.17014973765605135
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "0yhMg",
+        "3uUeE",
+        "0WB1m",
+        "0rIri"
+      ],
+      "no_longer_observed": [
+        "3uEi8",
+        "0gGN8"
+      ],
+      "retained": 12
+    },
+    "sft-to-A12": {
+      "pass8_delta": 0.031970567533594244,
+      "paired_bootstrap_95": [
+        -0.07728811460411526,
+        0.15046656407201367
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m"
+      ],
+      "no_longer_observed": [
+        "1Cx1e",
+        "19CWq",
+        "1HuXy",
+        "3uEi8",
+        "0yWnK",
+        "0gGN8"
+      ],
+      "retained": 8
+    },
+    "lag0-to-A05": {
+      "pass8_delta": 0.07202730366473058,
+      "paired_bootstrap_95": [
+        -0.01037234645324486,
+        0.15693654278672445
+      ],
+      "newly_observed": [
+        "0yhMg",
+        "19CWq",
+        "0rIri"
+      ],
+      "no_longer_observed": [],
+      "retained": 14
+    },
+    "lag64-to-A12": {
+      "pass8_delta": -0.045508742818903644,
+      "paired_bootstrap_95": [
+        -0.1371165586511927,
+        0.04576867527410919
+      ],
+      "newly_observed": [],
+      "no_longer_observed": [
+        "1Cx1e",
+        "19CWq",
+        "1HuXy",
+        "0yWnK",
+        "0gGN8",
+        "16KXU"
+      ],
+      "retained": 11
+    },
+    "A05-to-A12": {
+      "pass8_delta": -0.041673208220719155,
+      "paired_bootstrap_95": [
+        -0.14042780576781874,
+        0.055092252387462085
+      ],
+      "newly_observed": [],
+      "no_longer_observed": [
+        "1Cx1e",
+        "0yhMg",
+        "19CWq",
+        "1HuXy",
+        "0yWnK",
+        "0rIri"
+      ],
+      "retained": 11
+    }
+  },
+  "paired_with_mates": {
+    "sft-to-lag0": {
+      "pass8_delta": 0.00026249825546510036,
+      "paired_bootstrap_95": [
+        -0.07376734865506948,
+        0.0695364143263637
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m"
+      ],
+      "no_longer_observed": [
+        "19CWq",
+        "3uEi8",
+        "0gGN8"
+      ],
+      "retained": 11
+    },
+    "sft-to-lag64": {
+      "pass8_delta": 0.07623923304801386,
+      "paired_bootstrap_95": [
+        0.011414583770472445,
+        0.1435830708212256
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m",
+        "16KXU"
+      ],
+      "no_longer_observed": [
+        "3uEi8"
+      ],
+      "retained": 13
+    },
+    "lag0-to-lag64": {
+      "pass8_delta": 0.07597673479254875,
+      "paired_bootstrap_95": [
+        0.015601303408813345,
+        0.1414180267134565
+      ],
+      "newly_observed": [
+        "19CWq",
+        "0gGN8",
+        "16KXU"
+      ],
+      "no_longer_observed": [],
+      "retained": 14
+    },
+    "bf16-to-lag64": {
+      "pass8_delta": 0.0016056758580195833,
+      "paired_bootstrap_95": [
+        -0.07412357423921719,
+        0.07628400044592504
+      ],
+      "newly_observed": [
+        "EXtqO",
+        "1HuXy",
+        "0gGN8",
+        "16KXU"
+      ],
+      "no_longer_observed": [
+        "0mq8v",
+        "3tr0U",
+        "0rIri"
+      ],
+      "retained": 13
+    },
+    "sft-to-A05": {
+      "pass8_delta": 0.07228892183417851,
+      "paired_bootstrap_95": [
+        -0.0255174002459458,
+        0.16903235296861824
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "0yhMg",
+        "3uUeE",
+        "0WB1m",
+        "0rIri"
+      ],
+      "no_longer_observed": [
+        "3uEi8",
+        "0gGN8"
+      ],
+      "retained": 12
+    },
+    "sft-to-A12": {
+      "pass8_delta": 0.030614869661993612,
+      "paired_bootstrap_95": [
+        -0.0795062377344054,
+        0.14897817884269568
+      ],
+      "newly_observed": [
+        "1HHHU",
+        "3uUeE",
+        "0WB1m"
+      ],
+      "no_longer_observed": [
+        "1Cx1e",
+        "19CWq",
+        "1HuXy",
+        "3uEi8",
+        "0yWnK",
+        "0gGN8"
+      ],
+      "retained": 8
+    },
+    "lag0-to-A05": {
+      "pass8_delta": 0.07202642357871342,
+      "paired_bootstrap_95": [
+        -0.01037234645324486,
+        0.1569356627007073
+      ],
+      "newly_observed": [
+        "0yhMg",
+        "19CWq",
+        "0rIri"
+      ],
+      "no_longer_observed": [],
+      "retained": 14
+    },
+    "lag64-to-A12": {
+      "pass8_delta": -0.045624363386020245,
+      "paired_bootstrap_95": [
+        -0.13723217921830932,
+        0.04553743413987599
+      ],
+      "newly_observed": [],
+      "no_longer_observed": [
+        "1Cx1e",
+        "19CWq",
+        "1HuXy",
+        "0yWnK",
+        "0gGN8",
+        "16KXU"
+      ],
+      "retained": 11
+    },
+    "A05-to-A12": {
+      "pass8_delta": -0.04167405217218491,
+      "paired_bootstrap_95": [
+        -0.14043118157368176,
+        0.05509056448453058
+      ],
+      "newly_observed": [],
+      "no_longer_observed": [
+        "1Cx1e",
+        "0yhMg",
+        "19CWq",
+        "1HuXy",
+        "0yWnK",
+        "0rIri"
+      ],
+      "retained": 11
+    }
+  }
+}

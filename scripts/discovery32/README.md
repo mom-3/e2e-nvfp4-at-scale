@@ -2,7 +2,13 @@
 
 The panel was frozen before rollout by sorting the 267 B3 and 288 B4 puzzle IDs separately by SHA-256 of `discovery32-v1:<ID>` and selecting 16 in each tier. The assignment is in [panel.json](panel.json). Regenerate with `python select32.py PATH_TO_BENCHMARK`. The sample is for mechanism exploration. It cannot resolve a one-point population effect.
 
-The four arms are the clean NVFP4 SFT export, its W4A4 lag 0 and lag 64 learners, and the BF16 lag 0 pilot. All learners must be at step 600. Use native evaluation precision. Code archive 8ce53df, temperature 1, responses up to 1024 tokens, eight independent seed blocks per tier and eight draws per puzzle in each block. Block seeds match across arms. The 16×8 batch shape differs from the full benchmark. Do not pool the two.
+The original four arms are the clean NVFP4 SFT export, its W4A4 lag 0 and lag 64 learners, and the BF16 lag 0 pilot. All learners must be at step 600. Use native evaluation precision. Code archive 8ce53df, temperature 1, responses up to 1024 tokens, eight independent seed blocks per tier and eight draws per puzzle in each block. Block seeds match across arms. The 16×8 batch shape differs from the full benchmark. Do not pool the two.
+
+## TIS2 extension
+
+The [six-arm results](../../results/discovery32/README.md) include two W4A4 learners trained with TIS2. For A05 set `POLICY_LAG=0` and for A12 set `POLICY_LAG=64`. In each case use `PRECISION=nvfp4` and the step 600 learner. The frozen pilot evaluator uses only the model tensors plus precision, lag and version metadata. Use this revision of `sample.py` with the pilot runtime and pass the arm name and output URI. The original controller handles the original pilot arms.
+
+To replay six sets of private blocks with the engine checks, run `python analyze.py RESULTS_DIR sft lag0 lag64 bf16 A05 A12` from this directory. The public count checks require neither raw generations nor Stockfish.
 
 The single-worker controller targets the 20261211/discovery32-v1 prefix in the same bucket as the clean pilot. Its worker uses input.tar.gz containing sample.py, panel.json and data/benchmark. Results stay in private storage. It releases the worker between available cohorts and requires the BF16 step-600 archive before including it. Validate that the output prefix is unique before starting any new run. Check controller progress with `journalctl --user -u chess-discovery32`.
 

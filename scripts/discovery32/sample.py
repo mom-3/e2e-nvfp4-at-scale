@@ -23,7 +23,7 @@ def run(arm,out):
     OmegaConf.resolve(config)
     actor=config.actor_rollout_ref
     prec='bf16' if arm=='bf16' else 'nvfp4'
-    lag=64 if arm=='lag64' else 0
+    lag=64 if arm in ('lag64','A12') else 0
     assert actor.model.forward_precision==actor.rollout.forward_precision==prec
     assert actor.rollout.policy_lag==lag and actor.rollout.response_length==1024
     actor.model.path=str(Path('model/final').resolve())
