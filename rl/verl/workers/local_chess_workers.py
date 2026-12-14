@@ -16,6 +16,7 @@ from llm_tokens.chess.rope import assert_rotary_config
 from llm_tokens.chess.xla_ops import restore_tied_embeddings
 from verl import DataProto
 from verl.trainer.ppo.chess_diagnostics import relative_l2
+from verl.trainer.ppo.chess_lag_probe import PairedLagProbe
 from verl.workers.actor.dp_actor import DataParallelPPOActor
 from verl.workers.fsdp_workers import ActorRolloutRefWorker
 
@@ -37,6 +38,7 @@ def rollout_forward_precision(config):
 class LocalChessWorkerGroup:
     """Run fixed policy lag using the original chess turn loop and GRPO actor."""
 
+    lag_probe = None
     checkpoint_name = "learner.pt"
     attention_backend = "sdpa"
 
@@ -90,6 +92,11 @@ class LocalChessWorkerGroup:
             self._probe_tokens = torch.tensor([tokens], dtype=torch.long, device=self.device)
             self._previous_weights = self.snapshots.get(0) if self.lag else self._model_state()
             self._previous_logits = self._probe_logits()
+
+        probe_path = actor_cfg.get("chess_lag_probe")
+        if probe_path:
+            self.lag_probe = PairedLagProbe(probe_path, self.device)
+            self.lag_probe.record(self.model, self.version)
 
     def _model(self, *, check_checkpoint=False, precision=None, reference=False):
         model = AutoModelForCausalLM.from_pretrained(
@@ -205,6 +212,9 @@ class LocalChessWorkerGroup:
                 staged = path.with_suffix(".tmp")
                 torch.save({"version": self.version, "model": state}, staged)
                 staged.replace(path)
+        if self.lag_probe is not None:
+            # Post-update version matches the JSONL step and checkpoint number.
+            metrics.update(self.lag_probe.record(self.model, self.version))
         metrics["actor/policy_lag"] = [self.version - 1 - behavior_version]
         metrics["actor/learner_version"] = [self.version - 1]
         metrics["actor/behavior_version"] = [behavior_version]
@@ -231,6 +241,8 @@ class LocalChessWorkerGroup:
                                   self.optimizer.state_dict()),
             "scheduler": self.scheduler.state_dict(),
         }
+        if self.lag_probe is not None:
+            state["lag_probe"] = self.lag_probe.state_dict()
         staged = path / (self.checkpoint_name + ".tmp")
         torch.save(state, staged)
         staged.replace(path / self.checkpoint_name)
@@ -246,6 +258,10 @@ class LocalChessWorkerGroup:
         if self.lag and set(snapshots) != set(range(max(0, version - self.lag), version + 1)):
             raise ValueError("Checkpoint has an incomplete behavior-version ring")
         self._loaded_behavior_version = None
+        if self.lag_probe is not None:
+            if "lag_probe" not in state:
+                raise ValueError("Checkpoint lacks paired lag probe history")
+            self.lag_probe.restore(state["lag_probe"], version)
         self.version = version
         self.snapshots = snapshots
         self.model.load_state_dict(state["model"])

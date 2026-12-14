@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # The Stage 2 GRPO recipe, shared by training and step-zero benchmark configuration.
 set -euo pipefail
+probe_args=()
+if [[ "$PRECISION" == bf16 && "$POLICY_LAG" == 64 ]]; then
+    panel="$WORK/repo/results/forensics/stage2_policy/50m_nvfp4_lag2_350_nvfp4/contexts.json"
+    test -s "$panel" || { echo "Missing lag probe panel: $panel" >&2; exit 1; }
+    probe_args+=("+actor_rollout_ref.actor.chess_lag_probe=$panel")
+fi
 python -m verl.trainer.main_ppo \
     "hydra.run.dir=$RUN_DIR/hydra" trainer.device=cuda +trainer.local_chess=True \
     trainer.n_gpus_per_node=1 trainer.nnodes=1 'trainer.logger=[console]' \
     "trainer.total_training_steps=600" trainer.total_epochs=100 \
     trainer.val_before_train=True trainer.test_freq=50 trainer.save_freq=50 trainer.max_actor_ckpt_to_keep=2 \
     "trainer.default_local_dir=$RUN_DIR" "+trainer.chess_diagnostics_jsonl=$RUN_DIR/metrics.jsonl" \
-    +actor_rollout_ref.actor.chess_diagnostics=True \
+    +actor_rollout_ref.actor.chess_diagnostics=True "${probe_args[@]}" \
     "data.train_files=$WORK/data/data/rl-train.parquet" \
     "data.val_files=['$WORK/data/data/benchmark/test_B3.parquet','$WORK/data/data/benchmark/test_B4-checked.parquet']" \
     "+data.benchmark_exclude_files=['$WORK/data/data/benchmark/*.parquet']" \

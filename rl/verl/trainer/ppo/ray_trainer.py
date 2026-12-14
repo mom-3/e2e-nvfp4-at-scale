@@ -2178,7 +2178,7 @@ class RayPPOTrainer:
                 if chess_log:
                     selected = {
                         key: float(value) for key, value in metrics.items()
-                        if key.startswith(("rollout_corr/", "val-chess/"))
+                        if key.startswith(("rollout_corr/", "val-chess/", "lag_probe/"))
                         or key in {
                             "actor/weight_drift_rel_l2", "actor/logit_drift_rel_l2", "actor/policy_lag",
                             "actor/learner_version", "actor/behavior_version", "actor/grad_norm",
