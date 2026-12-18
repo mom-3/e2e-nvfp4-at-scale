@@ -5,6 +5,10 @@ Dr. Kaoutar El Maghraoui · Team5 · Hongfei Zhang (hz3045) · [@mom-3](https://
 
 [Experiment dashboard](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) · [Repository](https://github.com/mom-3/e2e-nvfp4-at-scale) · [Upstream setup and data instructions](UPSTREAM_README.md)
 
+## Team contribution
+
+**Hongfei Zhang (hz3045) — I was the sole member of Team5. My share of the team contribution was 100%.**
+
 ## Experiment index
 
 The 600-update chess runs cover three combinations of forward and backward precision. The separate pretraining records use NVFP4 forward with BF16 or FP4 backward. Run labels below refer to the RL experiments.
