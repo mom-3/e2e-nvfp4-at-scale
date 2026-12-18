@@ -1,5 +1,11 @@
 # Team5 · Experiment records
 
+[Weights & Biases](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4) · [FP4](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t5c02d7b03c57093) · [Mixed](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t594e5ee491221b0) · [BF16](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t583efab6c1d5515)
+
+Filter by the `report` tag and compare updates 1–600. Mixed and FP4 continue to update 900. Use `timing/step_s` for training time. W&B runtime measures the import.
+
+The [run index](wandb-runs.csv) includes training histories, evaluations and diagnostic records. Eight histories in `stage2-history` link to their separate evaluation records. A single endpoint uses index 0 when no step was imported.
+
 [Presentation figures](../figures/) · [Sampler comparison data](forward.csv) · [Pretraining fit](../audit3/common_fit_45997_45998.json)
 
 50M Qwen3 chess model. The RL baseline uses W16A16G16 with BF16 forward and backward. Mixed uses NVFP4 forward with BF16 backward. FP4 uses simulated W4A4G4. Each run uses one H100 80 GB, 16 prompts × 8 responses, microbatch 16, prompt limit 512 and response limit 1,024. Synchronous GRPO, AdamW learning rate 1e-5, KL coefficient 0.001. PyTorch 2.9.1+cu129 and Transformers 4.51.3.

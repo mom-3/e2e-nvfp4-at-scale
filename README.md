@@ -46,7 +46,7 @@ COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026 
 | Item | Link |
 | --- | --- |
 | GitHub repository | [mom-3/e2e-nvfp4-at-scale](https://github.com/mom-3/e2e-nvfp4-at-scale) |
-| Experiment-tracking dashboard | [Public comparison and CSV files](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) |
+| Experiment-tracking dashboard | [Weights & Biases](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4) · [Run index](results/dashboard/wandb-runs.csv) |
 | Final report | [Team5_HPML_Final_Report.pdf](deliverables/Team5_HPML_Final_Report.pdf) |
 | Final presentation | [Team5_HPML_Final_Presentation.pdf](deliverables/Team5_HPML_Final_Presentation.pdf) |
 
@@ -109,6 +109,10 @@ These commands use the logged runs. For training, see the [upstream instructions
 
 ## 7. Experiment Tracking
 
+[Weights & Biases](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4) · [FP4](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t5c02d7b03c57093) · [Mixed](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t594e5ee491221b0) · [BF16](https://wandb.ai/johnzhang2366-columbia-university/team5-hpml-chess-fp4/runs/t583efab6c1d5515)
+
+Filter by the `report` tag and compare updates 1–600. Mixed and FP4 continue to update 900. Use `timing/step_s` for training time. W&B runtime measures the import.
+
 The [static dashboard](results/dashboard/) includes step times, peak memory, throughput, training reward and validation curves. GPU utilization was unavailable.
 
 ## 9. AI Use Disclosure
@@ -120,7 +124,7 @@ The [static dashboard](results/dashboard/) includes step times, peak memory, thr
 
 | Tool | What we used it for | Files or sections affected | How we checked the result |
 | --- | --- | --- | --- |
-| ChatGPT and Codex | Slide drafting, performance interpretation, charts, data extraction, conversion of the slides and README into an English paper draft, formatting and verification code | Presentation, speaker notes, report drafts, README, results/dashboard and scripts/verify_records.py | The record check compared paired solves with validation metrics. Slides were rendered and visually reviewed. |
+| ChatGPT and Codex | Slide drafting, performance interpretation, charts, data extraction, W&B import, conversion of the slides and README into an English paper draft, formatting and verification code | Presentation, speaker notes, report drafts, README, results/dashboard and scripts/verify_records.py | The record check compared paired solves with validation metrics. Slides were rendered and visually reviewed. |
 | Gemini tutor | Presentation organization and discussion of experimental results | Presentation outline and scaling comparison | Scaling figures and matched runs were checked against project records. |
 
 ## 10. License and Citation
