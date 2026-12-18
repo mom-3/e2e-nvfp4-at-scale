@@ -6,31 +6,13 @@
 
 ## 1. Problem Statement
 
-A chess policy generates solutions one move at a time. During training, the learner scores whole batches of solutions. What happens if the two copies of the policy use different numerical precision? And once they agree, can we use four bits for the backward pass too?
+A chess policy samples moves one at a time. The trainer scores complete responses in batches. What happens when they use different precision?
 
-### The same weights can give different token probabilities
+![Successful training responses for BF16 and NVFP4 sampler and trainer pairs over 600 GRPO updates](results/figures/reward.svg)
 
-| NVFP4 sampler, BF16 trainer | Sampler and trainer use matching precision |
-|:---:|:---:|
-| ![The reward drops sharply in the first 25 updates and stays near zero.](results/figures/mismatch.png) | ![Training reward rises in both matched runs. Blue is BF16 and green is NVFP4.](results/figures/aligned.png) |
-| Reward fell from **9.53%** in the first 10 updates to **0.36%** in the last 100. | The NVFP4 run recorded **zero mismatches across 31,101,489 token positions**. |
+With an **NVFP4 sampler and BF16 trainer**, the fraction of successful responses fell from **9.53%** in the first 10 updates to **0.36%** in the final 100. With NVFP4 on both sides, the sampler and trainer agreed across [31.1 million token positions](results/dashboard/rl.csv).
 
-The left plot shows a 10-update moving average. The right uses up to 25 updates and counts completed updates before sampling. The vertical scales differ. Both plots show training reward, the fraction of successful responses. Pass@8 below counts a puzzle once if any of eight attempts succeeds.
-
-[Reward series](results/dashboard/forward.csv) · [Token checks](results/dashboard/rl.csv) · [Mismatch run](results/stage2_async_lag/50m_mismatch_lag0/metrics.jsonl)
-
-### Four-bit backward in pretraining and RL
-
-<img src="results/figures/backward.png" width="760" alt="With the NVFP4 forward pass held fixed, validation loss at step 1,024 is 0.8312 with BF16 backward and 0.8462 with FP4 backward.">
-
-The [pretraining pair](results/dashboard/pretraining.csv) started from the same initialization and used the same examples. With NVFP4 forward fixed, FP4 backward finished **1.80% higher in validation loss**.
-
-The [RL comparison](results/dashboard/paired.csv) started from a supervised checkpoint and changed **both** forward and backward precision. After 600 updates, BF16 solved 712 puzzles and FP4 solved 686. The net difference of 26 hides 220 puzzles where only one run succeeded.
-
-| 1,484 puzzles | FP4 solved | FP4 missed |
-| --- | ---: | ---: |
-| **BF16 solved** | 589 | 123 |
-| **BF16 missed** | 97 | 675 |
+All three curves use the same trailing 25-update average, using available updates at the start. [Data](results/dashboard/forward.csv) · [Plot script](scripts/plot_reward.py)
 
 ### How much faster would FP4 need to be?
 
@@ -80,17 +62,9 @@ COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026 
 
 ## 3. Baseline, Bottleneck and Optimizations
 
-**Baseline.** BF16 forward and backward averaged [24.22 seconds per step](results/dashboard/rl.csv).
+The [BF16 baseline](configs/hpml/BF16.json) uses BF16 throughout the projection layers. [Mixed](configs/hpml/Mixed.json) switches the forward pass to NVFP4. [FP4](configs/hpml/FP4.json) also quantizes the input and weight gradient products with round-to-nearest.
 
-**Profiling evidence.** The [phase timings](results/dashboard/rl.csv) cover generation, the actor update and the full step. They do not distinguish compute saturation from memory bandwidth limits. The archive contains no numerical prediction recorded before these runs.
-
-| Comparison | Change under test | Measured mean actor time | Source |
-| --- | --- | ---: | --- |
-| BF16 baseline | BF16 forward and backward | 1.50 s | [BF16](configs/hpml/BF16.json) · [timings](results/dashboard/rl.csv) |
-| Mixed | NVFP4 forward with BF16 backward | 1.62 s | [Mixed](configs/hpml/Mixed.json) · [timings](results/dashboard/rl.csv) |
-| FP4 | NVFP4 forward and simulated FP4 backward with round-to-nearest | 10.07 s | [FP4](configs/hpml/FP4.json) · [timings](results/dashboard/rl.csv) |
-
-Precision labels cover projection products. The full-arm [training probe](src/hpml/klprobe.py) records the two FP4 gradient products separately from the default backward field in evaluation metadata.
+The [actor update](results/dashboard/rl.csv) took 1.50 seconds in BF16 and 10.07 seconds in simulated FP4.
 
 ## 4. Results Summary
 
@@ -105,14 +79,14 @@ Precision labels cover projection products. The full-arm [training probe](src/hp
 | Actor update (s) | 1.50 | 1.62 | 10.07 | +8.57 | [Steps](results/dashboard/rl.csv) |
 | Peak allocated memory (GiB) | 16.08 | 17.04 | 16.80 | +0.72 | [Steps](results/dashboard/rl.csv) |
 
-**Measurement method.** One run per setting, steps 1–600 inclusive, with no warm-up exclusion. The table uses trainer wall times. The export does not specify independent CUDA synchronization at phase boundaries. Throughput divides all generated responses by total step time. The dashboard plots block means of per-step rates. Peak memory is the maximum recorded PyTorch allocation. Changes use unrounded values.
+Each run used 600 updates, including startup. Throughput is total responses divided by elapsed step time. Pass@8 counts puzzles solved at least once in eight attempts. Of [1,484 puzzles](results/dashboard/paired.csv), both runs solved 589, BF16 alone solved 123 and FP4 alone solved 97.
 
 ## 5. Repository Structure
 
 | Path | Contents |
 | --- | --- |
 | [docs/](docs/) | Research notes, experiment reports and upstream instructions |
-| [results/figures/](results/figures/) | Plots from the final presentation |
+| [results/figures/](results/figures/) | Reward and scaling plots |
 | [results/dashboard/](results/dashboard/) | Per-step measurements, paired outcomes and validation records |
 | [configs/hpml/](configs/hpml/) · [src/hpml/](src/hpml/) | Run settings, gradient products and the token comparison probe |
 | [scripts/](scripts/) | Verification and training utilities |
@@ -121,55 +95,20 @@ Precision labels cover projection products. The full-arm [training probe](src/hp
 
 ## 6. How to Reproduce
 
-### 6.1 Environment
+Run the checks and redraw the reward plot with Python 3.10+ on CPU.
 
 ```bash
 git clone https://github.com/mom-3/e2e-nvfp4-at-scale.git
 cd e2e-nvfp4-at-scale
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-The record check requires Python 3.10+ and the standard library. The [requirements file](requirements.txt) pins the recorded framework versions. Full training also depends on the worker environment and original checkpoint.
-
-### 6.2 Data
-
-The clone includes the [1,800 step records](results/dashboard/rl.csv), [paired solves](results/dashboard/paired.csv) and [validation metrics](results/dashboard/validation.csv). For the original training data, follow the [upstream preparation instructions](data_preprocessing/README.md).
-
-### 6.3 Baseline and Optimized Runs
-
-The [configuration summaries](configs/hpml/) document the three measured runs. The [upstream pipeline](docs/upstream/UPSTREAM_README.md) covers pretraining, SFT and RL. The experiment snapshots retain worker-specific dependencies and paths. The public record check does not launch new training runs.
-
-### 6.4 Evaluation
-
-```bash
 python3 scripts/verify_records.py
+python3 scripts/plot_reward.py
 ```
 
-The check sums binary outcomes over the common puzzle indices and compares each fraction with the independently exported Pass@8 value to within 1e-10. That tolerance applies to transcription consistency only.
-
-### 6.5 Profiling
-
-The [probe](src/hpml/klprobe.py) records the trainer timing dictionary and maximum allocated memory. The [step plot](results/dashboard/step_s.svg) shows consecutive blocks of 20 updates. The CSV preserves the individual measurements.
-
-### 6.6 Quickstart: Headline Result
-
-From the repository root, run `python3 scripts/verify_records.py`. A CPU replay took under one second after cloning. No checkpoint is needed for that check. The exact training checkpoint is unavailable in this repository.
+These commands use the logged runs. For training, see the [upstream instructions](docs/upstream/UPSTREAM_README.md). The exact starting checkpoint and full training environment are unavailable.
 
 ## 7. Experiment Tracking
 
-- **Dashboard:** [Public experiment records](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard)
-- **Platform:** Static GitHub export
-- **Run labels:** `BF16` for the baseline, `Mixed` for forward-only quantization and `FP4` for full projection quantization
-- **Saved view:** [Comparison and curves](results/dashboard/README.md). The pretraining curves use separate runs. GPU utilization was unavailable in these logs.
-
-## 8. Correctness, Trade-offs and Observations
-
-- **Token agreement.** The [probe](src/hpml/klprobe.py) compares the sampler and trainer at the same policy version within each run. The [step records](results/dashboard/rl.csv) report zero vocabulary differences in the three matched runs.
-- **Puzzle quality.** With BF16 backward fixed, the [forward comparison](results/dashboard/validation.csv) gave 47.98% Pass@8 for BF16 and 45.49% for NVFP4. No task-level noninferiority margin was recorded.
-- **Timing.** The simulated FP4 actor update took [8.57 seconds longer per step](results/dashboard/rl.csv). The full step took 11.98 seconds longer. There was one training run per setting.
-
-![Seconds per step over 600 updates. Blue represents BF16, orange represents Mixed and green represents FP4.](results/dashboard/step_s.svg)
+The [static dashboard](results/dashboard/) includes step times, peak memory, throughput, training reward and validation curves. GPU utilization was unavailable.
 
 ## 9. AI Use Disclosure
 
