@@ -29,3 +29,21 @@ for name in ("BF16", "Mixed", "FP4"):
     diff = sum(int(row["vocab_diff"]) for row in rows)
     print(f"{name:6} {times[0]:6.2f} {times[1]:8.2f} {times[2]:8.2f}"
           f" {peak:9.2f} {count:7} {recorded:7.2%} {diff:11}")
+
+print("\nMetric                         BF16    Mixed      FP4   FP4 minus BF16")
+for label, field, aggregate in (
+    ("Mean step (s)", "step_s", statistics.mean),
+    ("Median step (s)", "step_s", statistics.median),
+    ("Responses/s", "step_s", lambda x: 128 / statistics.mean(x)),
+    ("Generation (s)", "gen_s", statistics.mean),
+    ("Actor update (s)", "actor_s", statistics.mean),
+    ("Peak allocated (GiB)", "peak_gib", max),
+    ("Pass@8 (%)", None, lambda x: 100 * statistics.mean(x)),
+):
+    values = []
+    for run in ("BF16", "Mixed", "FP4"):
+        samples = ([float(r[field]) for r in steps if r["run"] == run]
+                   if field else [int(q[run]) for q in solves])
+        values.append(aggregate(samples))
+    print(f"{label:26}" + "".join(f"{x:9.2f}" for x in values)
+          + f"{values[-1]-values[0]:+12.2f}")

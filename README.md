@@ -1,71 +1,171 @@
-# Four-bit matrix products in chess reinforcement learning
+# HPML Final Project: Four-bit matrix products in chess reinforcement learning
 
-COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026
-Dr. Kaoutar El Maghraoui · Team5 · Hongfei Zhang (hz3045) · [@mom-3](https://github.com/mom-3)
+> **Course:** COMS 6998 High Performance Machine Learning, Columbia University
+> **Semester:** Fall 2026
+> **Instructor:** Dr. Kaoutar El Maghraoui
 
-[Experiment dashboard](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) · [Repository](https://github.com/mom-3/e2e-nvfp4-at-scale) · [Upstream setup and data instructions](UPSTREAM_README.md)
+## Team Information
 
-## Team contribution
+- **Team ID:** Team5
+- **Member:** Hongfei Zhang (hz3045, GitHub [@mom-3](https://github.com/mom-3)), sole team member
+
+### Contribution Statements
 
 **Hongfei Zhang (hz3045) — I was the sole member of Team5. My share of the team contribution was 100%.**
 
-## Experiment index
+## Submission Links
 
-The 600-update chess runs cover three combinations of forward and backward precision. The separate pretraining records use NVFP4 forward with BF16 or FP4 backward. Run labels below refer to the RL experiments.
+| Item | Link or status |
+| --- | --- |
+| GitHub repository | [mom-3/e2e-nvfp4-at-scale](https://github.com/mom-3/e2e-nvfp4-at-scale) |
+| Experiment-tracking dashboard | [Public comparison and CSV files](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) |
+| Final report | `deliverables/Team5_HPML_Final_Report.pdf` is pending |
+| Final presentation | Presented separately. The presentation file is outside this checkout. |
 
-| Run | Forward | Projection backward | Configuration |
-|---|---|---|---|
-| BF16 baseline | BF16 | BF16 | [BF16](configs/hpml/BF16.json) |
-| Mixed | NVFP4 | BF16 | [Mixed](configs/hpml/Mixed.json) |
-| FP4 | NVFP4 | NVFP4, round to nearest | [FP4](configs/hpml/FP4.json) |
+## 1. Problem Statement
 
-The FP4 run simulates four-bit products on H100. The training probe records the gradient products in the full arm. The evaluation metadata retains the default backward field separately. Precision labels refer to the projection products and exclude the optimizer.
+Can a chess policy learn with four-bit matrix products in both directions of reinforcement learning training? This study measures generation time, actor-update time, peak allocation and puzzle solving under three precision settings. The training runs simulate NVFP4 on an H100.
 
-## Setup
+## 2. Model and Setup
 
-- Qwen3-style 50M chess model, 12 layers, 85-token RL vocabulary. BF16 pretrained and supervised starting checkpoint.
-- One H100 80 GB per run. PyTorch 2.9.1+cu129 and Transformers 4.51.3.
-- Synchronous GRPO with 16 puzzles and 8 responses per puzzle. Microbatch 16. Prompt and response limits of 512 and 1,024 tokens. AdamW learning rate 0.00001, KL coefficient 0.001.
-- Step 600 evaluation uses 1,484 puzzles, 8 samples per puzzle, evaluation seed 42 and batch size 32. Each row in the [paired file](results/dashboard/paired.csv) identifies one puzzle across the three runs. A one means at least one sample solved it.
+- **Model:** 50M-parameter Qwen3-style model, 12 layers, 85-token RL vocabulary, BF16 pretrained and supervised starting checkpoint.
+- **Framework:** PyTorch 2.9.1+cu129 and Transformers 4.51.3.
+- **Dataset:** 1,484 evaluation puzzles. The [upstream data pipeline](data_preprocessing/README.md) uses the [Lichess puzzle database](https://database.lichess.org/#puzzles), released under CC0. The [paired export](results/dashboard/paired.csv) uses anonymous puzzle indices.
+- **Changes from upstream:** The [experiment snapshots](src/hpml/) include projection quantization, alternative gradient products and a sampler–trainer comparison probe.
+- **Hardware:** One NVIDIA H100 80 GB per run, CUDA 12.9 PyTorch build.
+- **Training:** Synchronous GRPO, 16 prompts × 8 responses per update, microbatch 16, prompt limit 512 tokens, response limit 1,024 tokens. AdamW learning rate 0.00001 and KL coefficient 0.001.
+- **Evaluation:** Step 600, eight samples per puzzle, evaluation seed 42 and batch size 32. See [recorded settings](results/dashboard/config.json).
 
-## Logged measurements
+## 3. Baseline, Bottleneck and Optimizations
 
-| Run | Generation (s) | Actor update (s) | Full step (s) | Peak allocated (GiB) | Solved | Pass@8 |
-|---|---:|---:|---:|---:|---:|---:|
-| BF16 | 22.22 | 1.50 | 24.22 | 16.08 | 712 | 47.98% |
-| Mixed | 25.93 | 1.62 | 28.01 | 17.04 | 675 | 45.49% |
-| FP4 | 25.65 | 10.07 | 36.20 | 16.80 | 686 | 46.23% |
+**Baseline.** BF16 forward and backward averaged [24.22 seconds per step](results/dashboard/rl.csv).
 
-Each timing is the arithmetic mean of steps 1 through 600, including startup steps. The memory column gives the maximum logged PyTorch allocation. The probe recorded zero vocabulary differences in each run. GPU utilization was unavailable in the exported logs.
+**Profiling evidence.** The [phase timings](results/dashboard/rl.csv) cover generation, the actor update and the full step. They do not distinguish compute saturation from memory bandwidth limits. The archive contains no numerical prediction recorded before these runs.
 
-![Mean training reward by block of 20 steps. Blue is BF16, orange is Mixed and green is FP4.](results/dashboard/reward.svg)
+| Comparison | Change under test | Measured mean actor time | Source |
+| --- | --- | ---: | --- |
+| BF16 baseline | BF16 forward and backward | 1.50 s | [BF16](configs/hpml/BF16.json) · [timings](results/dashboard/rl.csv) |
+| Mixed | NVFP4 forward with BF16 backward | 1.62 s | [Mixed](configs/hpml/Mixed.json) · [timings](results/dashboard/rl.csv) |
+| FP4 | NVFP4 forward and simulated FP4 backward with round-to-nearest | 10.07 s | [FP4](configs/hpml/FP4.json) · [timings](results/dashboard/rl.csv) |
 
-Blue shows BF16, orange shows Mixed and green shows FP4. Each point covers 20 updates. [View timings, memory, throughput, pretraining and validation](results/dashboard/README.md).
+Precision labels cover projection products. The full-arm [training probe](src/hpml/klprobe.py) records the two FP4 gradient products separately from the default backward field in evaluation metadata.
 
-## Reproduce the table
+## 4. Results Summary
 
-A CPU and Python 3.10 or newer suffice for the recorded-data check. It reads 1,800 steps and 1,484 paired outcomes and verifies the solve counts against the separate validation export.
+| Metric | BF16 baseline | Mixed | FP4 | FP4 minus BF16 | Source |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Pass@8 | 47.98% | 45.49% | 46.23% | −1.75 pp | [Validation](results/dashboard/validation.csv) |
+| Puzzles solved | 712 | 675 | 686 | −26 | [Paired outcomes](results/dashboard/paired.csv) |
+| Mean step time (s) | 24.22 | 28.01 | 36.20 | +11.98 | [Steps](results/dashboard/rl.csv) |
+| Median step time (s) | 24.11 | 27.45 | 34.02 | +9.91 | [Steps](results/dashboard/rl.csv) |
+| Throughput (responses/s) | 5.29 | 4.57 | 3.54 | −1.75 | [Steps](results/dashboard/rl.csv) |
+| Generation (s) | 22.22 | 25.93 | 25.65 | +3.43 | [Steps](results/dashboard/rl.csv) |
+| Actor update (s) | 1.50 | 1.62 | 10.07 | +8.57 | [Steps](results/dashboard/rl.csv) |
+| Peak allocated memory (GiB) | 16.08 | 17.04 | 16.80 | +0.72 | [Steps](results/dashboard/rl.csv) |
+
+**Measurement method.** One run per setting, steps 1–600 inclusive, with no warm-up exclusion. The table uses trainer wall times. The export does not specify independent CUDA synchronization at phase boundaries. Throughput divides all generated responses by total step time. The dashboard plots block means of per-step rates. Peak memory is the maximum recorded PyTorch allocation. Changes use unrounded values.
+
+**Headline measurements.** The FP4 run averaged [36.20 seconds per step](results/dashboard/rl.csv) and solved [686 puzzles](results/dashboard/paired.csv), compared with 24.22 seconds and 712 solves for BF16.
+
+## 5. Repository Structure
+
+```text
+.
+├── README.md
+├── UPSTREAM_README.md
+├── requirements.txt
+├── configs/hpml/          Run settings
+├── scripts/              Record verification and training utilities
+├── src/hpml/             Experiment source snapshots
+├── data_preprocessing/   Chess data preparation
+├── llm_tokens/           Tokenization and projection precision
+├── pretraining/          Pretraining pipeline
+├── sft/                  Supervised fine-tuning
+├── rl/                   RL pipeline and its license
+└── results/dashboard/    Training logs, validation and figures
+```
+
+## 6. How to Reproduce
+
+### 6.1 Environment
 
 ```bash
 git clone https://github.com/mom-3/e2e-nvfp4-at-scale.git
 cd e2e-nvfp4-at-scale
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+The record check requires Python 3.10+ and the standard library. The [requirements file](requirements.txt) pins the recorded framework versions. Full training also depends on the worker environment and original checkpoint.
+
+### 6.2 Data
+
+The clone includes the [1,800 step records](results/dashboard/rl.csv), [paired solves](results/dashboard/paired.csv) and [validation metrics](results/dashboard/validation.csv). For the original training data, follow the [upstream preparation instructions](data_preprocessing/README.md).
+
+### 6.3 Baseline and Optimized Runs
+
+The [configuration summaries](configs/hpml/) document the three measured runs. The [upstream pipeline](UPSTREAM_README.md) covers pretraining, SFT and RL. The experiment snapshots retain worker-specific dependencies and paths. The public record check does not launch new training runs.
+
+### 6.4 Evaluation
+
+```bash
 python3 scripts/verify_records.py
 ```
 
-## Repository layout and scope
+The check sums binary outcomes over the common puzzle indices and compares each fraction with the independently exported Pass@8 value to within 1e-10. That tolerance applies to transcription consistency only.
 
-- [Run settings](configs/hpml/) contain summaries of measured configurations.
-- [Training source snapshots](src/hpml/) contain the four-bit treatment, projection precision module and KL probe from the experiment package. These files rely on the original worker environment and paths.
-- [Step logs and validation](results/dashboard/) contain the inputs to the table check. No model weights or puzzle text are required for it.
-- [Pretraining](pretraining/), [SFT](sft/) and [RL](rl/) contain the corresponding training code. The root requirements file pins the two recorded framework versions. The archive does not include a complete environment lock or hosted starting checkpoint for fresh training.
+### 6.5 Profiling
 
-## AI tool use
+The [probe](src/hpml/klprobe.py) records the trainer timing dictionary and maximum allocated memory. The [step plot](results/dashboard/step_s.svg) shows consecutive blocks of 20 updates. The CSV preserves the individual measurements.
 
-| Tool | Use | Checks |
-|---|---|---|
-| ChatGPT and Codex | Slide drafts, speaker notes, performance interpretation, charts, document formatting, README, data extraction and verification utility | The utility checks step coverage and compares solve counts with the validation export. The slides were rendered and visually checked. |
-| Gemini tutor | Presentation organization and discussion of the experimental results | The scaling figure and matched runs were checked against the project records. |
+### 6.6 Quickstart: Headline Result
 
-## Attribution and licensing
+From the repository root, run `python3 scripts/verify_records.py`. A CPU replay took under one second after cloning. No checkpoint is needed for that check. The exact training checkpoint is unavailable in this repository.
 
-This work builds on [Understanding Reasoning Pretraining to Post-training](https://github.com/pavelslab-nyu/pre2post-chess). The [original README](UPSTREAM_README.md) includes data access and citation information. See the [RL license](rl/LICENSE) for its scope. This page grants no new license over third-party code or data.
+## 7. Experiment Tracking
+
+- **Dashboard:** [Public experiment records](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard)
+- **Platform:** Static GitHub export
+- **Run labels:** `BF16` for the baseline, `Mixed` for forward-only quantization and `FP4` for full projection quantization
+- **Saved view:** [Comparison and curves](results/dashboard/README.md). The pretraining curves use separate runs. GPU utilization was unavailable in these logs.
+
+## 8. Correctness, Trade-offs and Observations
+
+**Correctness check.** The [vocabulary probe](results/dashboard/rl.csv) recorded zero mismatches within each run. The check compares sampler and trainer at the same policy version. It does not establish equivalence between precision settings.
+
+- **Quality:** [Paired puzzle outcomes](results/dashboard/paired.csv) count a puzzle as solved if any of eight attempts succeeds. No task-level noninferiority margin was recorded.
+- **Timing:** The [phase records](results/dashboard/rl.csv) show 8.57 additional seconds per actor update and 3.43 additional seconds per generation phase for FP4 versus BF16.
+- **Scope:** These H100 measurements cover simulated four-bit arithmetic. The comparison has one training run per setting.
+
+Blue represents BF16, orange represents Mixed and green represents FP4.
+
+![Training time in seconds per step](results/dashboard/step_s.svg)
+![Training reward](results/dashboard/reward.svg)
+
+## 9. AI Use Disclosure
+
+**Did your team use any AI tool in this project?**
+
+- [ ] No, we did not use any AI tool.
+- [x] Yes, as described below.
+
+| Tool | What we used it for | Files or sections affected | How we checked the result |
+| --- | --- | --- | --- |
+| ChatGPT and Codex | Slide drafting, performance interpretation, charts, data extraction, document formatting and verification code | Presentation, speaker notes, report drafts, README, results/dashboard and scripts/verify_records.py | The record check compared paired solves with validation metrics. Slides were rendered and visually reviewed. |
+| Gemini tutor | Presentation organization and discussion of experimental results | Presentation outline and scaling comparison | Scaling figures and matched runs were checked against project records. |
+
+## 10. License and Citation
+
+The [RL license](rl/LICENSE) covers the RL component. No repository-wide license has been declared. See the [upstream documentation](UPSTREAM_README.md) for attribution and the [Lichess database](https://database.lichess.org/) for source data terms.
+
+```bibtex
+@misc{team52026hpml,
+  title = {Four-bit Matrix Products in Chess Reinforcement Learning},
+  author = {Zhang, Hongfei},
+  year = {2026},
+  note = {HPML Fall 2026 Final Project, Columbia University},
+  url = {https://github.com/mom-3/e2e-nvfp4-at-scale}
+}
+```
+
+**Contact:** [Open a GitHub issue](https://github.com/mom-3/e2e-nvfp4-at-scale/issues).
