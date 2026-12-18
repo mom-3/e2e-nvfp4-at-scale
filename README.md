@@ -1,79 +1,67 @@
-# ♟️ Official implementation of "Understanding Reasoning Pretraining to Post-training" Paper
+# Four-bit matrix products in chess reinforcement learning
 
-[![Paper](https://img.shields.io/badge/📄%20Paper-arXiv%3A2607.16097-b31b1b.svg)](https://arxiv.org/pdf/2607.16097)
+COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026
+Dr. Kaoutar El Maghraoui · Team5 · Hongfei Zhang (hz3045) · [@mom-3](https://github.com/mom-3)
 
-![Overview](figure.png)
+[Experiment dashboard](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) · [Repository](https://github.com/mom-3/e2e-nvfp4-at-scale) · [Upstream setup and data instructions](UPSTREAM_README.md)
 
-We study how **pretraining** shapes what **post-training** (SFT + RL) can achieve, using
-chess as a fully controllable, verifiable testbed. The pipeline (figure above) is:
+## Experiment index
 
-- **(a) Pre-to-post training pipeline** — pretrain on human chess games, SFT on
-  synthetic tree-search reasoning traces, then RL in a verifiable puzzle environment.
-- **(b) Scaling analysis** — a pretraining↔RL scaling law relating post-RL reward to
-  pretraining loss and pretraining tokens.
-- **(c) Mechanism analysis** — is RL just sharpening the SFT policy, or discovering new
-  behaviors? (ground-truth amplification vs. tail discovery).
+The 600-update chess runs cover three combinations of forward and backward precision. The separate pretraining records use NVFP4 forward with BF16 or FP4 backward. Run labels below refer to the RL experiments.
 
-## 📢 Updates
+| Run | Forward | Projection backward | Configuration |
+|---|---|---|---|
+| BF16 baseline | BF16 | BF16 | [BF16](configs/hpml/BF16.json) |
+| Mixed | NVFP4 | BF16 | [Mixed](configs/hpml/Mixed.json) |
+| FP4 | NVFP4 | NVFP4, round to nearest | [FP4](configs/hpml/FP4.json) |
 
-- **2026-10-16** — RL now fixes the trainer–inference mismatch by default (fp32 LM head on both the trainer and vLLM, and vLLM's own log-probs as π_old in the PPO ratio); configs it can't support (e.g. top-p < 1, async or SGLang rollout, LoRA) stop at startup with an error naming the flag to set to `false`.
-- **2026-09-22** — Fixed how SFT applies the positional-encoding (YaRN) context extension. The `block_size`/`rope_scaling` change was applied after the model was built, so SFT runs with a longer context than the 1,024-token pretraining context trained with plain RoPE extrapolation while the saved config claimed YaRN. The config is now patched before the model is instantiated, so training and inference both use YaRN (factor 3, 1,024 → 3,072 tokens). In our reruns this improves SFT, most clearly for the 20M and 50M models. Thanks to Jens Tuyls for spotting it.
+The FP4 run simulates four-bit products on H100. The training probe records the gradient products in the full arm. The evaluation metadata retains the default backward field separately. Precision labels refer to the projection products and exclude the optimizer.
 
----
+## Setup
 
-## 🗺️ Repository structure
+- Qwen3-style 50M chess model, 12 layers, 85-token RL vocabulary. BF16 pretrained and supervised starting checkpoint.
+- One H100 80 GB per run. PyTorch 2.9.1+cu129 and Transformers 4.51.3.
+- Synchronous GRPO with 16 puzzles and 8 responses per puzzle. Microbatch 16. Prompt and response limits of 512 and 1,024 tokens. AdamW learning rate 0.00001, KL coefficient 0.001.
+- Step 600 evaluation uses 1,484 puzzles, 8 samples per puzzle, evaluation seed 42 and batch size 32. Each row in the [paired file](results/dashboard/paired.csv) identifies one puzzle across the three runs. A one means at least one sample solved it.
 
-Each training stage is self-contained and has its own README with environment setup,
-data, and quick-start commands. Start here:
+## Logged measurements
 
-| Stage | Directory | What it does |
-|-------|-----------|--------------|
-| 1️⃣ **Pretraining** | [`pretraining/`](pretraining/README.md) | Pretrain Qwen3-style models (20M–1B) on tokenized human chess games. |
-| 2️⃣ **SFT** | [`sft/`](sft/README.md) | Generate chain-of-thought (CoT) data via tree search, then run multi-turn supervised fine-tuning on a pretrained checkpoint. |
-| 3️⃣ **RL** | [`rl/`](rl/README.md) | Multi-turn **GRPO** post-training in a verifiable chess environment, built on a fork of [verl](https://github.com/volcengine/verl). |
+| Run | Generation (s) | Actor update (s) | Full step (s) | Peak allocated (GiB) | Solved | Pass@8 |
+|---|---:|---:|---:|---:|---:|---:|
+| BF16 | 22.22 | 1.50 | 24.22 | 16.08 | 712 | 47.98% |
+| Mixed | 25.93 | 1.62 | 28.01 | 17.04 | 675 | 45.49% |
+| FP4 | 25.65 | 10.07 | 36.20 | 16.80 | 686 | 46.23% |
 
-### 🔧 Supporting code
+Each timing is the arithmetic mean of steps 1 through 600, including startup steps. The memory column gives the maximum logged PyTorch allocation. The probe recorded zero vocabulary differences in each run. GPU utilization was unavailable in the exported logs.
 
-| Directory | Purpose |
-|-----------|---------|
-| [`data_preprocessing/`](data_preprocessing/README.md) | Download / decontaminate / tokenize human games and puzzles. |
-| [`cot_analysis/`](cot_analysis/README.md) | Analyze and score the generated chain-of-thought reasoning. |
-| [`policy_evolution/`](policy_evolution/README.md) | Measure how the policy evolves across pretraining → SFT → RL. |
-| [`download/`](download/) | Fetch released HF checkpoints. |
-| [`llm_tokens/`](llm_tokens/) | Chess tokenizer / token utilities. |
-| [`results/`](results/) | Output location for runs and evaluations. |
+![Mean training reward by block of 20 steps. Blue is BF16, orange is Mixed and green is FP4.](results/dashboard/reward.svg)
 
----
+Blue shows BF16, orange shows Mixed and green shows FP4. Each point covers 20 updates. [View timings, memory, throughput, pretraining and validation](results/dashboard/README.md).
 
-## 🚀 Quick start
+## Reproduce the table
+
+A CPU and Python 3.10 or newer suffice for the recorded-data check. It reads 1,800 steps and 1,484 paired outcomes and verifies the solve counts against the separate validation export.
 
 ```bash
-# 1️⃣ Pretrain
-cd pretraining && bash run_pretrain.sh          # see pretraining/README.md
-
-# 2️⃣ SFT (CoT generation + fine-tuning)
-cd sft && bash run_sft.sh                        # see sft/README.md
-
-# 3️⃣ RL (multi-turn GRPO)
-cd rl/verl/8_gpu_bash && bash sweep_multi_turn.sh   # see rl/README.md
+git clone https://github.com/mom-3/e2e-nvfp4-at-scale.git
+cd e2e-nvfp4-at-scale
+python3 scripts/verify_records.py
 ```
 
-Each script is driven by environment variables (data paths, GPU counts, W&B entity,
-checkpoint specs) — see the per-stage READMEs for the full list of knobs.
+## Repository layout and scope
 
----
+- [Run settings](configs/hpml/) contain summaries of measured configurations.
+- [Training source snapshots](src/hpml/) contain the four-bit treatment, projection precision module and KL probe from the experiment package. These files rely on the original worker environment and paths.
+- [Step logs and validation](results/dashboard/) contain the inputs to the table check. No model weights or puzzle text are required for it.
+- [Pretraining](pretraining/), [SFT](sft/) and [RL](rl/) contain the corresponding training code. The root requirements file pins the two recorded framework versions. The archive does not include a complete environment lock or hosted starting checkpoint for fresh training.
 
-## 📚 Citation
+## AI tool use
 
-If you find this work useful, please cite:
+| Tool | Use | Checks |
+|---|---|---|
+| ChatGPT and Codex | Slide drafts, speaker notes, performance interpretation, charts, document formatting, README, data extraction and verification utility | The utility checks step coverage and compares solve counts with the validation export. The slides were rendered and visually checked. |
+| Gemini tutor | Presentation organization and discussion of the experimental results | The scaling figure and matched runs were checked against the project records. |
 
-```bibtex
-@article{pre2post-chess,
-  title   = {Understanding Reasoning from Pretraining to Post-Training},
-  author  = {Shen, Jingyan and Li, Ang and Rahman, Salman and Sun, Yifan and
-             Goldblum, Micah and Telgarsky, Matus and Izmailov, Pavel},
-  journal = {arXiv preprint arXiv:2607.16097},
-  year    = {2026},
-  url     = {https://arxiv.org/pdf/2607.16097}
-}
-```
+## Attribution and licensing
+
+This work builds on [Understanding Reasoning Pretraining to Post-training](https://github.com/pavelslab-nyu/pre2post-chess). The [original README](UPSTREAM_README.md) includes data access and citation information. See the [RL license](rl/LICENSE) for its scope. This page grants no new license over third-party code or data.

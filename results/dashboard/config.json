@@ -1,0 +1,63 @@
+{
+  "BF16": {
+    "precision": "bf16",
+    "checkpoint_step": 600,
+    "lag": 0,
+    "samples_per_puzzle": 8,
+    "seed": 42,
+    "batch_size": 32,
+    "response_length": 1024,
+    "evaluation_backward_precision_field": "bf16",
+    "training_projection_backward": "BF16"
+  },
+  "PT_BF16": {
+    "kind": "setup",
+    "arm": "bf16",
+    "forward": "nvfp4",
+    "N": 1024,
+    "B": 16,
+    "lrmax": 0.001,
+    "val_blocks": 512,
+    "device": "NVIDIA H100 80GB HBM3",
+    "torch": "2.9.1+cu129",
+    "init_sha": "3cf814ed94ea104697f1028d5a91af70d0138718ae743f5f2809dd7b1958411a",
+    "data_sha": "e8553dbf4d7bb92e5aac8c7da876aff0f91449a192e2ec46f9e0aa0e5b7d620c",
+    "val_sha": "affa2250cd49867ca4aaca2679efb4110e7b95e0651aaedd324ef4e875c6cf4e"
+  },
+  "Mixed": {
+    "precision": "nvfp4",
+    "checkpoint_step": 600,
+    "lag": 0,
+    "samples_per_puzzle": 8,
+    "seed": 42,
+    "batch_size": 32,
+    "response_length": 1024,
+    "evaluation_backward_precision_field": "bf16",
+    "training_projection_backward": "BF16"
+  },
+  "FP4": {
+    "precision": "nvfp4",
+    "checkpoint_step": 600,
+    "lag": 0,
+    "samples_per_puzzle": 8,
+    "seed": 42,
+    "batch_size": 32,
+    "response_length": 1024,
+    "evaluation_backward_precision_field": "bf16",
+    "training_projection_backward": "NVFP4 RTN"
+  },
+  "PT_FP4": {
+    "kind": "setup",
+    "arm": "row",
+    "forward": "nvfp4",
+    "N": 1024,
+    "B": 16,
+    "lrmax": 0.001,
+    "val_blocks": 512,
+    "device": "NVIDIA H100 80GB HBM3",
+    "torch": "2.9.1+cu129",
+    "init_sha": "3cf814ed94ea104697f1028d5a91af70d0138718ae743f5f2809dd7b1958411a",
+    "data_sha": "e8553dbf4d7bb92e5aac8c7da876aff0f91449a192e2ec46f9e0aa0e5b7d620c",
+    "val_sha": "affa2250cd49867ca4aaca2679efb4110e7b95e0651aaedd324ef4e875c6cf4e"
+  }
+}

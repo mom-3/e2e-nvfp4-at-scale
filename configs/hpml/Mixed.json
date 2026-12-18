@@ -1,0 +1,33 @@
+{
+  "run": "Mixed",
+  "model": "Qwen3 50M",
+  "device": "1 x H100 80GB",
+  "algorithm": "GRPO",
+  "training": {
+    "prompts": 16,
+    "responses_per_prompt": 8,
+    "microbatch": 16,
+    "limit_prompt": 512,
+    "limit_response": 1024,
+    "lag": 0,
+    "lr": 1e-05,
+    "kl_coef": 0.001,
+    "optimizer": "AdamW",
+    "window_steps": [
+      1,
+      600
+    ],
+    "forward": "nvfp4",
+    "projection_backward": "BF16"
+  },
+  "evaluation": {
+    "precision": "nvfp4",
+    "checkpoint_step": 600,
+    "lag": 0,
+    "samples_per_puzzle": 8,
+    "seed": 42,
+    "batch_size": 32,
+    "response_length": 1024,
+    "evaluation_backward_precision_field": "bf16"
+  }
+}
