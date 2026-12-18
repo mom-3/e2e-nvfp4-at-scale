@@ -47,3 +47,27 @@ for label, field, aggregate in (
         values.append(aggregate(samples))
     print(f"{label:26}" + "".join(f"{x:9.2f}" for x in values)
           + f"{values[-1]-values[0]:+12.2f}")
+
+# Recompute the quantities displayed alongside the presentation figures.
+import json
+from collections import Counter
+
+forward = read("forward.csv")
+mismatch = [float(r["reward"]) for r in forward if r["run"] == "Mismatch"]
+assert len(mismatch) == 600
+for run in ("BF16", "Mixed"):
+    rewards = [float(r["reward"]) for r in forward if r["run"] == run]
+    assert rewards == [float(r["reward"]) for r in steps if r["run"] == run]
+tokens = sum(int(r["probe_tokens"]) for r in steps if r["run"] == "Mixed")
+print(f"\nMismatch reward, first 10 and last 100: {statistics.mean(mismatch[:10]):.2%}, "
+      f"{statistics.mean(mismatch[-100:]):.2%}")
+print(f"Mixed token positions: {tokens:,}")
+cross = Counter((r["BF16"], r["FP4"]) for r in solves)
+print("Both, BF16 only, FP4 only, neither:",
+      *(cross[k] for k in (("1","1"), ("1","0"), ("0","1"), ("0","0"))))
+loss = {r["run"]: float(r["ce"]) for r in read("pretraining.csv")
+        if r["step"] == "1024" and r["phase"] == "val"}
+print(f"Validation loss, FP4 vs BF16: {loss['FP4']/loss['BF16']-1:+.2%}")
+fit = json.loads((root.parent / "audit3/common_fit_45997_45998.json").read_text())
+ratio = fit["pooled_fixed_floor"]["N_eff_over_N"]
+print(f"Fitted effective parameter ratio: {ratio:.3f}. Reciprocal: {1/ratio:.2f}x")

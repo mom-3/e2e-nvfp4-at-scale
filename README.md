@@ -1,10 +1,56 @@
-# HPML Final Project: Four-bit matrix products in chess reinforcement learning
+# HPML Final Project: Can we train a chess policy with four-bit matrix products?
 
-> **Course:** COMS 6998 High Performance Machine Learning, Columbia University
-> **Semester:** Fall 2026
-> **Instructor:** Dr. Kaoutar El Maghraoui
+**Hongfei Zhang** · Columbia University · COMS 6998 · Fall 2026
+
+[Figures and measurements](results/dashboard/) · [Run the checks](#6-how-to-reproduce) · [Research notes](docs/) · [Upstream project](docs/upstream/UPSTREAM_README.md)
+
+## 1. Problem Statement
+
+A chess policy generates solutions one move at a time. During training, the learner scores whole batches of solutions. What happens if the two copies of the policy use different numerical precision? And once they agree, can we use four bits for the backward pass too?
+
+### The same weights can give different token probabilities
+
+| NVFP4 sampler, BF16 trainer | Sampler and trainer use matching precision |
+|:---:|:---:|
+| ![The reward drops sharply in the first 25 updates and stays near zero.](results/figures/mismatch.png) | ![Training reward rises in both matched runs. Blue is BF16 and green is NVFP4.](results/figures/aligned.png) |
+| Reward fell from **9.53%** in the first 10 updates to **0.36%** in the last 100. | The NVFP4 run recorded **zero mismatches across 31,101,489 token positions**. |
+
+The left plot shows a 10-update moving average. The right uses up to 25 updates and counts completed updates before sampling. The vertical scales differ. Both plots show training reward, the fraction of successful responses. Pass@8 below counts a puzzle once if any of eight attempts succeeds.
+
+[Reward series](results/dashboard/forward.csv) · [Token checks](results/dashboard/rl.csv) · [Mismatch run](results/stage2_async_lag/50m_mismatch_lag0/metrics.jsonl)
+
+### Four-bit backward in pretraining and RL
+
+<img src="results/figures/backward.png" width="760" alt="With the NVFP4 forward pass held fixed, validation loss at step 1,024 is 0.8312 with BF16 backward and 0.8462 with FP4 backward.">
+
+The [pretraining pair](results/dashboard/pretraining.csv) started from the same initialization and used the same examples. With NVFP4 forward fixed, FP4 backward finished **1.80% higher in validation loss**.
+
+The [RL comparison](results/dashboard/paired.csv) started from a supervised checkpoint and changed **both** forward and backward precision. After 600 updates, BF16 solved 712 puzzles and FP4 solved 686. The net difference of 26 hides 220 puzzles where only one run succeeded.
+
+| 1,484 puzzles | FP4 solved | FP4 missed |
+| --- | ---: | ---: |
+| **BF16 solved** | 589 | 123 |
+| **BF16 missed** | 97 | 675 |
+
+### How much faster would FP4 need to be?
+
+| Loss at a fixed token count | Model size at a fixed compute budget |
+|:---:|:---:|
+| ![Held-out loss for 44 checkpoints at 5M, 10M, 20M and 50M parameters.](results/figures/scaling.png) | ![Solid BF16 and dashed NVFP4 fits at three compute budgets. Stars mark fitted minima.](results/figures/isoflops.png) |
+
+Both families used **BF16 backward** in this scaling study. The [pooled fit](results/audit3/common_fit_45997_45998.json) estimates an effective parameter ratio of **0.779**. At equal token counts the fitted loss for a 50M NVFP4 model matches that of a roughly 39M BF16 model.
+
+<img src="results/figures/frontier.png" width="485" alt="Minimum fitted loss at equal compute and under an assumed 1.59 times throughput scenario.">
+
+**1 ÷ 0.779 ≈ 1.28×** is the fitted break-even throughput when model size and token count can vary. The dashed line illustrates an assumed 1.59× throughput. Neither number measures native FP4 speed on the H100. The [training measurements](#4-results-summary) below use simulation.
+
+[Scaling plot source](scripts/plot_fig1_chinchilla.py) · [Common holdout records](results/audit3/) · [Experiment notes](docs/research/PROJECT_FINDINGS_AND_OBSERVATIONS.md)
+
+---
 
 ## Team Information
+
+COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026 · Dr. Kaoutar El Maghraoui
 
 - **Team ID:** Team5
 - **Member:** Hongfei Zhang (hz3045, GitHub [@mom-3](https://github.com/mom-3)), sole team member
@@ -21,10 +67,6 @@
 | Experiment-tracking dashboard | [Public comparison and CSV files](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) |
 | Final report | `deliverables/Team5_HPML_Final_Report.pdf` is pending |
 | Final presentation | Presented separately. The presentation file is outside this checkout. |
-
-## 1. Problem Statement
-
-Can a chess policy learn with four-bit matrix products in both directions of reinforcement learning training? This study measures generation time, actor-update time, peak allocation and puzzle solving under three precision settings. The training runs simulate NVFP4 on an H100.
 
 ## 2. Model and Setup
 
@@ -65,25 +107,17 @@ Precision labels cover projection products. The full-arm [training probe](src/hp
 
 **Measurement method.** One run per setting, steps 1–600 inclusive, with no warm-up exclusion. The table uses trainer wall times. The export does not specify independent CUDA synchronization at phase boundaries. Throughput divides all generated responses by total step time. The dashboard plots block means of per-step rates. Peak memory is the maximum recorded PyTorch allocation. Changes use unrounded values.
 
-**Headline measurements.** The FP4 run averaged [36.20 seconds per step](results/dashboard/rl.csv) and solved [686 puzzles](results/dashboard/paired.csv), compared with 24.22 seconds and 712 solves for BF16.
-
 ## 5. Repository Structure
 
-```text
-.
-├── README.md
-├── UPSTREAM_README.md
-├── requirements.txt
-├── configs/hpml/          Run settings
-├── scripts/              Record verification and training utilities
-├── src/hpml/             Experiment source snapshots
-├── data_preprocessing/   Chess data preparation
-├── llm_tokens/           Tokenization and projection precision
-├── pretraining/          Pretraining pipeline
-├── sft/                  Supervised fine-tuning
-├── rl/                   RL pipeline and its license
-└── results/dashboard/    Training logs, validation and figures
-```
+| Path | Contents |
+| --- | --- |
+| [docs/](docs/) | Research notes, experiment reports and upstream instructions |
+| [results/figures/](results/figures/) | Plots from the final presentation |
+| [results/dashboard/](results/dashboard/) | Per-step measurements, paired outcomes and validation records |
+| [configs/hpml/](configs/hpml/) · [src/hpml/](src/hpml/) | Run settings, gradient products and the token comparison probe |
+| [scripts/](scripts/) | Verification and training utilities |
+| [data_preprocessing/](data_preprocessing/) · [llm_tokens/](llm_tokens/) | Chess data preparation and tokenization |
+| [pretraining/](pretraining/) · [sft/](sft/) · [rl/](rl/) | Training stages |
 
 ## 6. How to Reproduce
 
@@ -104,7 +138,7 @@ The clone includes the [1,800 step records](results/dashboard/rl.csv), [paired s
 
 ### 6.3 Baseline and Optimized Runs
 
-The [configuration summaries](configs/hpml/) document the three measured runs. The [upstream pipeline](UPSTREAM_README.md) covers pretraining, SFT and RL. The experiment snapshots retain worker-specific dependencies and paths. The public record check does not launch new training runs.
+The [configuration summaries](configs/hpml/) document the three measured runs. The [upstream pipeline](docs/upstream/UPSTREAM_README.md) covers pretraining, SFT and RL. The experiment snapshots retain worker-specific dependencies and paths. The public record check does not launch new training runs.
 
 ### 6.4 Evaluation
 
@@ -131,16 +165,11 @@ From the repository root, run `python3 scripts/verify_records.py`. A CPU replay 
 
 ## 8. Correctness, Trade-offs and Observations
 
-**Correctness check.** The [vocabulary probe](results/dashboard/rl.csv) recorded zero mismatches within each run. The check compares sampler and trainer at the same policy version. It does not establish equivalence between precision settings.
+- **Token agreement.** The [probe](src/hpml/klprobe.py) compares the sampler and trainer at the same policy version within each run. The [step records](results/dashboard/rl.csv) report zero vocabulary differences in the three matched runs.
+- **Puzzle quality.** With BF16 backward fixed, the [forward comparison](results/dashboard/validation.csv) gave 47.98% Pass@8 for BF16 and 45.49% for NVFP4. No task-level noninferiority margin was recorded.
+- **Timing.** The simulated FP4 actor update took [8.57 seconds longer per step](results/dashboard/rl.csv). The full step took 11.98 seconds longer. There was one training run per setting.
 
-- **Quality:** [Paired puzzle outcomes](results/dashboard/paired.csv) count a puzzle as solved if any of eight attempts succeeds. No task-level noninferiority margin was recorded.
-- **Timing:** The [phase records](results/dashboard/rl.csv) show 8.57 additional seconds per actor update and 3.43 additional seconds per generation phase for FP4 versus BF16.
-- **Scope:** These H100 measurements cover simulated four-bit arithmetic. The comparison has one training run per setting.
-
-Blue represents BF16, orange represents Mixed and green represents FP4.
-
-![Training time in seconds per step](results/dashboard/step_s.svg)
-![Training reward](results/dashboard/reward.svg)
+![Seconds per step over 600 updates. Blue represents BF16, orange represents Mixed and green represents FP4.](results/dashboard/step_s.svg)
 
 ## 9. AI Use Disclosure
 
@@ -156,7 +185,7 @@ Blue represents BF16, orange represents Mixed and green represents FP4.
 
 ## 10. License and Citation
 
-The [RL license](rl/LICENSE) covers the RL component. No repository-wide license has been declared. See the [upstream documentation](UPSTREAM_README.md) for attribution and the [Lichess database](https://database.lichess.org/) for source data terms.
+The [RL license](rl/LICENSE) covers the RL component. No repository-wide license has been declared. See the [upstream documentation](docs/upstream/UPSTREAM_README.md) for attribution and the [Lichess database](https://database.lichess.org/) for source data terms.
 
 ```bibtex
 @misc{team52026hpml,

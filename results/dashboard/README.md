@@ -1,5 +1,7 @@
 # Team5 · Experiment records
 
+[Presentation figures](../figures/) · [Sampler comparison data](forward.csv) · [Pretraining fit](../audit3/common_fit_45997_45998.json)
+
 50M Qwen3 chess model. The RL baseline uses W16A16G16 with BF16 forward and backward. Mixed uses NVFP4 forward with BF16 backward. FP4 uses simulated W4A4G4. Each run uses one H100 80 GB, 16 prompts × 8 responses, microbatch 16, prompt limit 512 and response limit 1,024. Synchronous GRPO, AdamW learning rate 1e-5, KL coefficient 0.001. PyTorch 2.9.1+cu129 and Transformers 4.51.3.
 
 [Configuration](config.json) · [RL steps](rl.csv) · [Validation](validation.csv) · [Paired solves](paired.csv) · [Pretraining](pretraining.csv)
