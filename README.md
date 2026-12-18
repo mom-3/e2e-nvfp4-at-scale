@@ -119,7 +119,7 @@ The [static dashboard](results/dashboard/) includes step times, peak memory, thr
 
 | Tool | What we used it for | Files or sections affected | How we checked the result |
 | --- | --- | --- | --- |
-| ChatGPT and Codex | Slide drafting, performance interpretation, charts, data extraction, document formatting and verification code | Presentation, speaker notes, report drafts, README, results/dashboard and scripts/verify_records.py | The record check compared paired solves with validation metrics. Slides were rendered and visually reviewed. |
+| ChatGPT and Codex | Slide drafting, performance interpretation, charts, data extraction, conversion of the slides and README into an English paper draft, formatting and verification code | Presentation, speaker notes, report drafts, README, results/dashboard and scripts/verify_records.py | The record check compared paired solves with validation metrics. Slides were rendered and visually reviewed. |
 | Gemini tutor | Presentation organization and discussion of experimental results | Presentation outline and scaling comparison | Scaling figures and matched runs were checked against project records. |
 
 ## 10. License and Citation
