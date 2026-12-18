@@ -28,20 +28,20 @@ data, and quick-start commands. Start here:
 
 | Stage | Directory | What it does |
 |-------|-----------|--------------|
-| 1️⃣ **Pretraining** | [`pretraining/`](pretraining/README.md) | Pretrain Qwen3-style models (20M–1B) on tokenized human chess games. |
-| 2️⃣ **SFT** | [`sft/`](sft/README.md) | Generate chain-of-thought (CoT) data via tree search, then run multi-turn supervised fine-tuning on a pretrained checkpoint. |
-| 3️⃣ **RL** | [`rl/`](rl/README.md) | Multi-turn **GRPO** post-training in a verifiable chess environment, built on a fork of [verl](https://github.com/volcengine/verl). |
+| 1️⃣ **Pretraining** | [`pretraining/`](../../pretraining/README.md) | Pretrain Qwen3-style models (20M–1B) on tokenized human chess games. |
+| 2️⃣ **SFT** | [`sft/`](../../sft/README.md) | Generate chain-of-thought (CoT) data via tree search, then run multi-turn supervised fine-tuning on a pretrained checkpoint. |
+| 3️⃣ **RL** | [`rl/`](../../rl/README.md) | Multi-turn **GRPO** post-training in a verifiable chess environment, built on a fork of [verl](https://github.com/volcengine/verl). |
 
 ### 🔧 Supporting code
 
 | Directory | Purpose |
 |-----------|---------|
-| [`data_preprocessing/`](data_preprocessing/README.md) | Download / decontaminate / tokenize human games and puzzles. |
-| [`cot_analysis/`](cot_analysis/README.md) | Analyze and score the generated chain-of-thought reasoning. |
-| [`policy_evolution/`](policy_evolution/README.md) | Measure how the policy evolves across pretraining → SFT → RL. |
-| [`download/`](download/) | Fetch released HF checkpoints. |
-| [`llm_tokens/`](llm_tokens/) | Chess tokenizer / token utilities. |
-| [`results/`](results/) | Output location for runs and evaluations. |
+| [`data_preprocessing/`](../../data_preprocessing/README.md) | Download / decontaminate / tokenize human games and puzzles. |
+| [`cot_analysis/`](../../cot_analysis/README.md) | Analyze and score the generated chain-of-thought reasoning. |
+| [`policy_evolution/`](../../policy_evolution/README.md) | Measure how the policy evolves across pretraining → SFT → RL. |
+| [`download/`](../../download) | Fetch released HF checkpoints. |
+| [`llm_tokens/`](../../llm_tokens) | Chess tokenizer / token utilities. |
+| [`results/`](../../results) | Output location for runs and evaluations. |
 
 ---
 

@@ -164,6 +164,7 @@ def render(report, prefix, arms, objects, vm_states, steps, test_freq):
                 for tier in ("overall", *TIERS[1:])
             )
             lines.append(f"| {precision.upper()} | {lag} | {cells} |")
+    report.parent.mkdir(parents=True, exist_ok=True)
     temp = report.with_suffix(".tmp")
     temp.write_text("\n".join(lines) + "\n")
     temp.replace(report)
@@ -238,7 +239,7 @@ def refresh(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--report", type=Path, default=Path("grpo-lag-sweep.md"))
+    parser.add_argument("--report", type=Path, default=Path("docs/experiments/grpo-lag-sweep.md"))
     parser.add_argument("--prefix", default=PREFIX)
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--test-freq", type=int, default=TEST_FREQ)

@@ -238,7 +238,7 @@ def lane(args, index, state, blob, sha, uri, deadline):
     spot = Spot(args, f"neon-chess-{args.session}-{index + 1}", deadline)
     steps = {"pretrain": 192, "sft": 256, "rl": 48}
     log = state / f"slice-{index + 1}.log"
-    report_path = ROOT / "overnight-results.md"
+    report_path = ROOT / "docs/experiments/overnight-results.md"
     try:
         for cell in cells(index):
             if STOP.is_set() or time.time() >= deadline:
@@ -320,7 +320,7 @@ def main():
             raise RuntimeError("An earlier Neon queued resource still exists in this zone")
         if time.time() < deadline:
             run_cmd(["gcloud", "storage", "cp", "--quiet", str(path), blob], timeout=400)
-        report(args.state, ROOT / "overnight-results.md")
+        report(args.state, ROOT / "docs/experiments/overnight-results.md")
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(lane, args, i, args.state, blob, sha, uri, deadline) for i in range(2)]
             for future in concurrent.futures.as_completed(futures):

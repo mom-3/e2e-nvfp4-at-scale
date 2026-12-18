@@ -47,7 +47,7 @@ plt.rcParams.update(
     }
 )
 
-# Exact 50M Stage 2 datapoints from PROJECT_FINDINGS_AND_OBSERVATIONS.md Section 6.1
+# Exact 50M Stage 2 datapoints from docs/research/PROJECT_FINDINGS_AND_OBSERVATIONS.md Section 6.1
 LAGS = [0, 2, 4, 8, 16, 32, 64]
 X_IDX = np.arange(len(LAGS))
 

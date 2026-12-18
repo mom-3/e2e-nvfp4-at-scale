@@ -104,7 +104,7 @@ def render_results(report, base, header, statuses, completed, diagnostics, state
 
 def monitor(names, uri, state, submitted):
     stages = ("pretrain", "sft", "rl-0", "rl-4", "rl-16")
-    report = ROOT / "overnight-results.md"
+    report = ROOT / "docs/experiments/overnight-results.md"
     header = "\n## In-place Flex-start queue\n"
     base = report.read_text().split(header, 1)[0] if report.exists() else "# Overnight chess pilot\n"
     statuses = {mode: "Submitted" if mode in submitted else "Request failed" for mode in names}

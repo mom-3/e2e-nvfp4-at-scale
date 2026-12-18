@@ -565,7 +565,7 @@ def render():
         ],
         rows,
     )
-    report = ROOT / "nvfp4_deep_forensics_report.md"
+    report = ROOT / "docs/research/nvfp4_deep_forensics_report.md"
     if report.exists():
         body = report.read_text()
         for key, t in tables.items():

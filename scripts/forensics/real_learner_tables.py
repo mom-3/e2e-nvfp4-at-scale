@@ -314,7 +314,7 @@ def main():
         ],
         cross,
     )
-    report = ROOT / "nvfp4_deep_forensics_report.md"
+    report = ROOT / "docs/research/nvfp4_deep_forensics_report.md"
     body = report.read_text()
     for k, t in TABLES.items():
         body = re.sub(

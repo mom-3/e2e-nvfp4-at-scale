@@ -471,6 +471,7 @@ class Sweep:
                 lines.append(f"| {group} | {lag} | {step}/160 | {self.scores(full)} |")
             if group != "rollout-nvfp4":
                 lines.append(f"| {group} | SFT baseline | 0 | {self.scores(baseline)} |")
+        self.args.report.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.args.report.with_suffix(".tmp")
         temporary.write_text("\n".join(lines) + "\n")
         temporary.replace(self.args.report)
@@ -493,7 +494,7 @@ def main():
     parser.add_argument("--primary-bundle", required=True)
     parser.add_argument("--helper-bundle", required=True)
     parser.add_argument("--partition-startup", type=Path, required=True)
-    parser.add_argument("--report", type=Path, default=Path("grpo-long-sweep.md"))
+    parser.add_argument("--report", type=Path, default=Path("docs/experiments/grpo-long-sweep.md"))
     parser.add_argument("--poll", type=int, default=25)
     args = parser.parse_args()
     if args.poll < 1:
