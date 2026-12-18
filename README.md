@@ -1,4 +1,4 @@
-# HPML Final Project: Can we train a chess policy with four-bit matrix products?
+# HPML Final Project: E2E 4-Bit Training for Chess
 
 **Hongfei Zhang** · Columbia University · COMS 6998 · Fall 2026
 
@@ -43,12 +43,12 @@ COMS 6998 High Performance Machine Learning · Columbia University · Fall 2026 
 
 ## Submission Links
 
-| Item | Link or status |
+| Item | Link |
 | --- | --- |
 | GitHub repository | [mom-3/e2e-nvfp4-at-scale](https://github.com/mom-3/e2e-nvfp4-at-scale) |
 | Experiment-tracking dashboard | [Public comparison and CSV files](https://github.com/mom-3/e2e-nvfp4-at-scale/tree/main/results/dashboard) |
-| Final report | `deliverables/Team5_HPML_Final_Report.pdf` is pending |
-| Final presentation | Presented separately. The presentation file is outside this checkout. |
+| Final report | [Team5_HPML_Final_Report.pdf](deliverables/Team5_HPML_Final_Report.pdf) |
+| Final presentation | [Team5_HPML_Final_Presentation.pdf](deliverables/Team5_HPML_Final_Presentation.pdf) |
 
 ## 2. Model and Setup
 
@@ -85,6 +85,7 @@ Each run used 600 updates, including startup. Throughput is total responses divi
 
 | Path | Contents |
 | --- | --- |
+| [deliverables/](deliverables/) | Final report and presentation PDFs |
 | [docs/](docs/) | Research notes, experiment reports and upstream instructions |
 | [results/figures/](results/figures/) | Reward and scaling plots |
 | [results/dashboard/](results/dashboard/) | Per-step measurements, paired outcomes and validation records |
