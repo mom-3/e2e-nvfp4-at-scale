@@ -429,6 +429,20 @@ def _bf16_output(module, args, output):
     return output.to(torch.bfloat16)
 
 
+def _stable_bf16_rmsnorm(forward):
+    def stable(hidden_states):
+        # On torch 2.9.1 CUDA, <16 rows changes the FP32 reduction tree.
+        # Match the large learner's geometry for tiny eager decode batches.
+        if hidden_states.is_cuda and not torch.is_grad_enabled():
+            width = hidden_states.size(-1)
+            rows = hidden_states.numel() // width
+            if 0 < rows < 16 and width in (128, 512):
+                padded = F.pad(hidden_states.reshape(rows, width), (0, 0, 0, 16 - rows))
+                return forward(padded)[:rows].reshape_as(hidden_states)
+        return forward(hidden_states)
+    return stable
+
+
 def _install_precision_modules(named_modules, mode, backward_mode, *, decoded_backward,
                                act_four_over_six, paired_rope, fp32_output_projs):
     quantized_only_swiglu = os.environ.get("CHESS_BITEXACT_SWIGLU") == "1"
@@ -653,6 +667,10 @@ def _install_precision_modules(named_modules, mode, backward_mode, *, decoded_ba
         if isinstance(module, Qwen3RMSNorm):
             if mode == "nvfp4" and leaf in ("input_layernorm", "post_attention_layernorm"):
                 module.forward = MethodType(make_fused_rmsnorm_forward(module.forward), module)
+            # The fused NVFP4 kernel already assigns one program per row.
+            # Keep its cached quantized activation, stabilize native Q/K and final norms.
+            elif mode in ("bf16", "nvfp4") and os.environ.get("CHESS_KL0_RMSNORM") == "1":
+                module.forward = _stable_bf16_rmsnorm(module.forward)
             module.register_forward_hook(_bf16_output)
         if isinstance(module, Qwen3MLP):
             module.forward = MethodType(mlp_forward, module)

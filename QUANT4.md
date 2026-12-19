@@ -1,3 +1,7 @@
+> **Update 12 Dec 2026 02:16 UTC** — BF16 Sync and B01 resumed separately on education projects. [Continuation and output locations](/home/underfrog/edu-resume-1212/README.md). Keep the original shared-account launchers off.
+
+> **12 Dec 2026 · PAUSED FOR BILLING REVIEW.** GPU runs are unfinished. Keep workers and automatic launchers off pending approval to resume spending. This supersedes earlier restart instructions. See [checkpoint inventory and pending work](/home/underfrog/gpu-pause-20261212/README.md).
+
 # Quant4 research handoff · 11 December 2026, 20:21 UTC
 
 Use this file for current priorities. Earlier handoffs describe historical runs. This synthesis credits work from the saved agent threads, reports, code and experiment receipts. Window names identify workstreams. The previous agent panes were archived locally before consolidation.
